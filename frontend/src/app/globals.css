@@ -1,26 +1,37 @@
 :root {
-  --bg-deep: #060913;
-  --surface: #0b1020;
-  --surface-card: #0f1629;
-  --surface-elevated: #141d35;
-  --accent-blue: #3b82f6;
-  --accent-blue-hover: #2563eb;
-  --accent-emerald: #10b981;
-  --accent-emerald-hover: #059669;
-  --error: #f43f5e;
-  --error-hover: #e11d48;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --border: rgba(148, 163, 184, 0.14);
-  --glass-bg: rgba(15, 22, 41, 0.72);
-  --glass-border: rgba(255, 255, 255, 0.08);
+  /* Institutional Banking Palette (Alabaster, Sovereign Emerald & Navy) */
+  --bg-deep: #f6f7f9;
+  --surface: #ffffff;
+  --surface-card: #ffffff;
+  --surface-elevated: #f1f5f9;
+
+  --accent-primary: #0b4f3a;
+  --accent-primary-hover: #083d2d;
+  --accent-navy: #0f2942;
+
+  /* Backward-compatible semantic aliases */
+  --accent-blue: #0f2942;
+  --accent-blue-hover: #1e3a5f;
+  --accent-emerald: #0b4f3a;
+  --accent-emerald-hover: #083d2d;
+
+  --error: #be123c;
+  --error-hover: #9f1239;
+  --gold: #b45309;
+  --gold-hover: #92400e;
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --border: #e2e8f0;
+
+  --glass-bg: #ffffff;
+  --glass-border: #e2e8f0;
+
   --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-normal: 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.48);
-  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.65);
-  --gold: #f59e0b;
-  --gold-hover: #d97706;
+  --transition-normal: 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
 /* Base resets */
@@ -33,11 +44,7 @@
 
 html, body {
   height: 100%;
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgba(59, 130, 246, 0.14) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 90% 10%, rgba(16, 185, 129, 0.07) 0%, transparent 50%),
-    var(--bg-deep);
-  background-attachment: fixed;
+  background-color: var(--bg-deep);
   color: var(--text-primary);
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -78,7 +85,7 @@ input, select, textarea {
 @keyframes slideUp {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -141,21 +148,19 @@ input, select, textarea {
   }
 }
 
-/* Glassmorphism Styles */
+/* Surface Card (clean architectural banking card) */
 .glass-card {
-  background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: var(--shadow-md);
+  background: var(--surface-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
   padding: 24px;
-  transition: transform var(--transition-normal), border-color var(--transition-fast), box-shadow var(--transition-normal);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-normal);
 }
 
 .glass-card:hover {
-  border-color: rgba(59, 130, 246, 0.28);
-  box-shadow: 0 14px 42px rgba(59, 130, 246, 0.1);
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-md);
 }
 
 /* Common form styling */
@@ -169,26 +174,29 @@ input, select, textarea {
 .form-label {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.04em;
   color: var(--text-secondary);
   text-transform: uppercase;
 }
 
 .form-input {
   width: 100%;
-  padding: 13px 16px;
-  border-radius: 10px;
-  background-color: rgba(6, 9, 19, 0.7);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 12px 14px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
   font-size: 14px;
   color: var(--text-primary);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.form-input::placeholder {
+  color: #94a3b8;
 }
 
 .form-input:focus {
-  border-color: var(--accent-blue);
-  background-color: rgba(6, 9, 19, 0.9);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(11, 79, 58, 0.12);
 }
 
 /* Buttons */
@@ -197,15 +205,15 @@ input, select, textarea {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 12px 22px;
+  padding: 11px 20px;
   font-size: 14px;
   font-weight: 600;
-  border-radius: 10px;
+  border-radius: 8px;
   transition: background-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
 }
 
 .btn:active {
-  transform: scale(0.98);
+  transform: scale(0.99);
 }
 
 .btn:disabled {
@@ -214,36 +222,36 @@ input, select, textarea {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent-blue) 0%, #4f46e5 100%);
+  background-color: var(--accent-primary);
   color: #ffffff;
-  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.28);
+  box-shadow: 0 1px 2px rgba(11, 79, 58, 0.18);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--accent-blue-hover) 0%, #4338ca 100%);
-  box-shadow: 0 6px 22px rgba(59, 130, 246, 0.42);
+  background-color: var(--accent-primary-hover);
+  box-shadow: 0 4px 12px rgba(11, 79, 58, 0.22);
 }
 
 .btn-secondary {
-  background-color: rgba(255, 255, 255, 0.03);
-  border: 1px solid var(--border);
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
   color: var(--text-primary);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background-color: rgba(255, 255, 255, 0.07);
-  border-color: rgba(148, 163, 184, 0.35);
+  background-color: var(--surface-elevated);
+  border-color: #94a3b8;
 }
 
 .btn-danger {
-  background: linear-gradient(135deg, var(--error) 0%, #be123c 100%);
+  background-color: var(--error);
   color: #ffffff;
-  box-shadow: 0 4px 14px rgba(244, 63, 94, 0.25);
+  box-shadow: 0 1px 2px rgba(190, 18, 60, 0.18);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--error-hover) 0%, #9f1239 100%);
-  box-shadow: 0 6px 20px rgba(244, 63, 94, 0.4);
+  background-color: var(--error-hover);
+  box-shadow: 0 4px 12px rgba(190, 18, 60, 0.24);
 }
 
 /* Custom Scrollbars */
@@ -257,10 +265,10 @@ input, select, textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: #cbd5e1;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.35);
+  background: #94a3b8;
 }
