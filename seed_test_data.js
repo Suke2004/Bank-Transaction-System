@@ -22,7 +22,15 @@ async function seed() {
     console.log("Connected to MongoDB...");
 
     await mongoose.connection.collection("users").deleteMany({
-      email: { $in: ["alice@bankledger.com", "bob@bankledger.com", "reserve@bankledger.com"] },
+      email: {
+        $in: [
+          "alice@bankledger.com",
+          "bob@bankledger.com",
+          "reserve@bankledger.com",
+          "admin@bankledger.com",
+          "superadmin@bankledger.com",
+        ],
+      },
     });
     await mongoose.connection.collection("accounts").deleteMany({});
     await mongoose.connection.collection("transactions").deleteMany({});
@@ -72,7 +80,33 @@ async function seed() {
       pinHash,
     });
 
-    console.log("Created users System Reserve, Alice, and Bob.");
+    const adminUser = await userModel.create({
+      email: "admin@bankledger.com",
+      password: "Admin@123",
+      name: "Operations Admin",
+      role: "admin",
+      isActive: true,
+    });
+
+    await TransactionPinModel.create({
+      user: adminUser._id,
+      pinHash,
+    });
+
+    const superAdminUser = await userModel.create({
+      email: "superadmin@bankledger.com",
+      password: "SuperAdmin@123",
+      name: "Chief Super Admin",
+      role: "superAdmin",
+      isActive: true,
+    });
+
+    await TransactionPinModel.create({
+      user: superAdminUser._id,
+      pinHash,
+    });
+
+    console.log("Created users System Reserve, Alice, Bob, Operations Admin, and Chief Super Admin.");
 
     const acc1 = await accountModel.create({
       user: customer1._id,
@@ -122,9 +156,11 @@ async function seed() {
     console.log("Funded Alice's account with 50,000 INR.");
     console.log("\n=================================");
     console.log("Test Credentials:");
-    console.log("Customer 1: alice@bankledger.com / Password123 / PIN: 123456");
-    console.log("Customer 2: bob@bankledger.com / Password123 / PIN: 123456");
-    console.log("System Admin: reserve@bankledger.com / ReservePassword123");
+    console.log("Customer 1  : alice@bankledger.com / Password123 / PIN: 123456");
+    console.log("Customer 2  : bob@bankledger.com / Password123 / PIN: 123456");
+    console.log("Admin       : admin@bankledger.com / Admin@123 / PIN: 123456");
+    console.log("Super Admin : superadmin@bankledger.com / SuperAdmin@123 / PIN: 123456");
+    console.log("System Pool : reserve@bankledger.com / ReservePassword123");
     console.log("=================================\n");
     console.log("Seed successful.");
     process.exit(0);

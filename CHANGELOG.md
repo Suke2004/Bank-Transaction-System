@@ -4,6 +4,19 @@ This document summarizes the defects identified across the Bank Ledger backend, 
 
 ---
 
+## 3. UI Redesign, SEO & Seeding (v2.1)
+
+- **Institutional Banking UI Redesign (`globals.css`, `layout.tsx`, `AuthLayout.module.css`, `Navbar.module.css`, `AdminSidebar.module.css`, `dashboard/page.module.css`, `AccountCard.module.css`, `MonthlyChartInner.tsx`, `TrendChartInner.tsx`, `OtpInput.module.css`, `PinInput.module.css`):**
+  - Replaced dark-mode glassmorphism with a light-first institutional palette (`#F6F7F9` alabaster, `#FFFFFF` cards, `#0B4F3A` Sovereign Emerald, `#0F2942` Sovereign Navy) and `Plus Jakarta Sans` + `Instrument Serif` + `IBM Plex Mono` typography.
+  - Fixed missing `.formGroup` / `.formLabel` / `.formInput` classes in `AuthLayout.module.css` affecting auth pages.
+  - Added `skipAuthRefresh: true` on public auth endpoints in `frontend/src/lib/api/auth.ts` and guarded public-route redirects in `AuthContext.tsx`.
+- **SEO Foundation (`frontend/src/app/page.tsx`, `layout.tsx`, `robots.ts`, `sitemap.ts`):**
+  - Added a server-rendered landing page at `/v2` with `FinancialService` JSON-LD, OpenGraph/Twitter metadata, `robots.txt`, and `sitemap.xml`.
+- **Admin & Super Admin Seeding (`seed_test_data.js`):**
+  - Added dedicated `admin@bankledger.com` (`role: "admin"`) and `superadmin@bankledger.com` (`role: "superAdmin"`) accounts with preconfigured 6-digit PINs.
+
+---
+
 ## 1. Backend Fixes
 
 ### Financial Integrity & Double-Entry Concurrency
