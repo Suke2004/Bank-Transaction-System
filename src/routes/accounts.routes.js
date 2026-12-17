@@ -41,6 +41,9 @@ router.get("/:accountId/statement", validateAccountId, accountController.getAcco
 /* GET /api/v1/accounts/:accountId/statement/csv - Download statement CSV */
 router.get("/:accountId/statement/csv", validateAccountId, accountController.downloadStatementCsvController);
 
+/* POST /api/v1/accounts/:accountId/deposit - Self-service deposit */
+router.post("/:accountId/deposit", validateAccountId, accountController.depositToAccountController);
+
 /* POST /api/v1/accounts/:accountId/close - Close account */
 router.post(
   "/:accountId/close",

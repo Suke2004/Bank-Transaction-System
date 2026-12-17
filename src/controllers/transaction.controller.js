@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const transactionModel = require("../models/transaction.model");
 const ledgerModel = require("../models/ledger.model");
 const accountModel = require("../models/account.model");
@@ -19,8 +20,11 @@ const { escapeRegex } = require("../utils/regex");
  * Processes a transfer from one account to another, protecting with PIN and high-value OTP.
  */
 const createTransaction = asyncHandler(async (req, res) => {
-  const { fromAccount, toAccount, amount: amountPaise, idempotencyKey, pin, description, otpToken } = req.body;
+  const { fromAccount, toAccount, amount: amountPaise, idempotencyKey, pin, description, otpToken, rail = "INTERNAL" } = req.body;
   const userId = req.user._id;
+  const allowedRails = ["INTERNAL", "IMPS", "NEFT", "RTGS"];
+  const normalizedRail = allowedRails.includes(String(rail).toUpperCase()) ? String(rail).toUpperCase() : "INTERNAL";
+  const utr = `BLR${Date.now().toString().slice(-8)}${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
   // 1. Check idempotency FIRST before PIN, OTP, or balance side effects
   const existing = await transactionModel.findOne({ idempotencyKey });
@@ -167,6 +171,18 @@ const createTransaction = asyncHandler(async (req, res) => {
       throw err;
     }
 
+    const senderAfterPaise = balancePaise - amountPaise;
+    const updatedReceiver = await accountModel.findOneAndUpdate(
+      { _id: toAccount },
+      { $inc: { balance: amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+    await accountModel.findOneAndUpdate(
+      { _id: fromAccount },
+      { $inc: { balance: -amountPaise } },
+      { session }
+    );
+
     transaction = (
       await transactionModel.create(
         [
@@ -176,6 +192,8 @@ const createTransaction = asyncHandler(async (req, res) => {
             amount: amountPaise,
             idempotencyKey,
             description: description || "",
+            rail: normalizedRail,
+            utr,
             status: "PENDING",
           },
         ],
@@ -184,12 +202,28 @@ const createTransaction = asyncHandler(async (req, res) => {
     )[0];
 
     await ledgerModel.create(
-      [{ account: fromAccount, amount: amountPaise, transaction: transaction._id, type: "DEBIT" }],
+      [
+        {
+          account: fromAccount,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "DEBIT",
+          balanceAfter: senderAfterPaise,
+        },
+      ],
       { session }
     );
 
     await ledgerModel.create(
-      [{ account: toAccount, amount: amountPaise, transaction: transaction._id, type: "CREDIT" }],
+      [
+        {
+          account: toAccount,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "CREDIT",
+          balanceAfter: updatedReceiver?.balance ?? null,
+        },
+      ],
       { session }
     );
 
@@ -303,6 +337,17 @@ const createInitialFundsTransaction = asyncHandler(async (req, res) => {
   try {
     session.startTransaction();
 
+    const updatedFrom = await accountModel.findOneAndUpdate(
+      { _id: fromUserAccount._id },
+      { $inc: { balance: -amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+    const updatedTo = await accountModel.findOneAndUpdate(
+      { _id: toAccount },
+      { $inc: { balance: amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+
     transaction = (
       await transactionModel.create(
         [
@@ -312,6 +357,8 @@ const createInitialFundsTransaction = asyncHandler(async (req, res) => {
             amount: amountPaise,
             idempotencyKey,
             description: "Initial funding from bank reserve",
+            rail: "SYSTEM",
+            utr: `BLR${Date.now().toString().slice(-8)}${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
             status: "PENDING",
           },
         ],
@@ -320,12 +367,28 @@ const createInitialFundsTransaction = asyncHandler(async (req, res) => {
     )[0];
 
     await ledgerModel.create(
-      [{ account: fromUserAccount._id, amount: amountPaise, transaction: transaction._id, type: "DEBIT" }],
+      [
+        {
+          account: fromUserAccount._id,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "DEBIT",
+          balanceAfter: updatedFrom?.balance ?? null,
+        },
+      ],
       { session }
     );
 
     await ledgerModel.create(
-      [{ account: toAccount, amount: amountPaise, transaction: transaction._id, type: "CREDIT" }],
+      [
+        {
+          account: toAccount,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "CREDIT",
+          balanceAfter: updatedTo?.balance ?? null,
+        },
+      ],
       { session }
     );
 

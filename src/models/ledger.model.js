@@ -34,6 +34,12 @@ const ledgerSchema = new mongoose.Schema(
       required: [true, "Ledger entry type is required"],
       immutable: true,
     },
+
+    balanceAfter: {
+      type: Number,
+      default: null,
+      immutable: true,
+    },
   },
   {
     timestamps: true,
@@ -45,8 +51,6 @@ const ledgerSchema = new mongoose.Schema(
  * Common indexes
  */
 ledgerSchema.index({ account: 1, createdAt: -1 });
-
-ledgerSchema.index({ transaction: 1 });
 
 ledgerSchema.index({
   account: 1,

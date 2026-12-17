@@ -1,12 +1,17 @@
+const crypto = require("crypto");
+const mongoose = require("mongoose");
 const accountModel = require("../models/account.model");
 const ledgerModel = require("../models/ledger.model");
+const transactionModel = require("../models/transaction.model");
+const userModel = require("../models/user.model");
 const otpService = require("../services/otp.service");
 const csvExportService = require("../services/csvExport.service");
+const notificationService = require("../services/notification.service");
 const asyncHandler = require("../utils/asyncHandler");
 const logAudit = require("../utils/audit");
-const { paiseToRupees } = require("../utils/currency");
+const { paiseToRupees, rupeesToPaise } = require("../utils/currency");
 const { getConfigValue } = require("../utils/config");
-const { serializeAccount } = require("../utils/serializers");
+const { serializeAccount, serializeTransaction } = require("../utils/serializers");
 
 function parseOptionalDate(val) {
   if (!val) return null;
@@ -332,6 +337,138 @@ const closeAccountController = asyncHandler(async (req, res) => {
   res.status(200).json({ message: "Account closed successfully", account: serializeAccount(account, 0) });
 });
 
+/**
+ * POST /api/v1/accounts/:accountId/deposit
+ * Self-service simulated deposit via UPI / NetBanking / IMPS from System Reserve Pool.
+ */
+const depositToAccountController = asyncHandler(async (req, res) => {
+  const { accountId } = req.params;
+  const { amount, rail = "UPI", description = "", idempotencyKey } = req.body;
+  const userId = req.user._id;
+
+  const amountNum = Number(amount);
+  if (!Number.isFinite(amountNum) || amountNum <= 0 || amountNum > 1000000) {
+    return res.status(400).json({ message: "Deposit amount must be between ₹1 and ₹10,00,000" });
+  }
+
+  const allowedRails = ["UPI", "NETBANKING", "IMPS"];
+  const normalizedRail = String(rail).toUpperCase();
+  if (!allowedRails.includes(normalizedRail)) {
+    return res.status(400).json({ message: "Invalid deposit rail. Use UPI, NETBANKING, or IMPS" });
+  }
+
+  const account = await accountModel.findOne({ _id: accountId, user: userId });
+  if (!account) {
+    return res.status(404).json({ message: "Account not found" });
+  }
+  if (account.status !== "ACTIVE") {
+    return res.status(400).json({ message: `Cannot deposit into a ${account.status} account` });
+  }
+
+  const txKey = idempotencyKey || crypto.randomUUID();
+  const existingTx = await transactionModel.findOne({ idempotencyKey: txKey });
+  if (existingTx) {
+    return res.status(200).json({
+      message: "Deposit already processed",
+      transaction: serializeTransaction(existingTx),
+      account: serializeAccount(account, account.balance || 0),
+    });
+  }
+
+  const systemUser = await userModel.findOne({ systemUser: true });
+  if (!systemUser) {
+    return res.status(503).json({ message: "System Reserve Pool is not initialized" });
+  }
+  const systemAcc = await accountModel.findOne({ user: systemUser._id });
+  if (!systemAcc) {
+    return res.status(503).json({ message: "System Reserve account not found" });
+  }
+
+  const amountPaise = rupeesToPaise(amountNum);
+  const utr = `BLR${Date.now().toString().slice(-8)}${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const updatedSystem = await accountModel.findOneAndUpdate(
+      { _id: systemAcc._id },
+      { $inc: { balance: -amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+    const updatedTarget = await accountModel.findOneAndUpdate(
+      { _id: account._id, status: "ACTIVE" },
+      { $inc: { balance: amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+
+    const [tx] = await transactionModel.create(
+      [
+        {
+          fromAccount: systemAcc._id,
+          toAccount: account._id,
+          amount: amountPaise,
+          status: "COMPLETED",
+          rail: normalizedRail,
+          utr,
+          description: description ? String(description).trim() : `${normalizedRail} Self-Service Deposit`,
+          idempotencyKey: txKey,
+        },
+      ],
+      { session }
+    );
+
+    await ledgerModel.create(
+      [
+        {
+          transaction: tx._id,
+          account: systemAcc._id,
+          type: "DEBIT",
+          amount: amountPaise,
+          balanceAfter: updatedSystem.balance,
+        },
+        {
+          transaction: tx._id,
+          account: account._id,
+          type: "CREDIT",
+          amount: amountPaise,
+          balanceAfter: updatedTarget.balance,
+        },
+      ],
+      { session, ordered: true }
+    );
+
+    await session.commitTransaction();
+    session.endSession();
+
+    logAudit(req, "DEPOSIT_COMPLETED", {
+      userId,
+      accountId: account._id,
+      amountPaise,
+      rail: normalizedRail,
+      utr,
+    });
+
+    await notificationService.createNotification(
+      userId,
+      "TRANSACTION_CREDITED",
+      "Deposit Credited",
+      `₹${amountNum.toLocaleString("en-IN")} deposited via ${normalizedRail} (UTR: ${utr}).`,
+      { txId: tx._id, accountId: account._id }
+    );
+
+    res.status(201).json({
+      message: "Deposit credited successfully",
+      transaction: serializeTransaction(tx),
+      account: serializeAccount(updatedTarget, updatedTarget.balance),
+    });
+  } catch (err) {
+    await session.abortTransaction();
+    session.endSession();
+    throw err;
+  }
+});
+
 module.exports = {
   createAccountController,
   getUserAccountsController,
@@ -342,4 +479,5 @@ module.exports = {
   getAccountStatementController,
   downloadStatementCsvController,
   closeAccountController,
+  depositToAccountController,
 };

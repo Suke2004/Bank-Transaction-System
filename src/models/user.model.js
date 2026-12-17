@@ -54,6 +54,28 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    totpSecret: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    totpEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    kycStatus: {
+      type: String,
+      enum: ["PENDING", "VERIFIED", "RESTRICTED"],
+      default: "VERIFIED",
+    },
+    lastLoginAt: {
+      type: Date,
+      default: null,
+    },
+    lastLoginIp: {
+      type: String,
+      default: "",
+    },
     notificationPreferences: {
       emailOnLogin: {
         type: Boolean,

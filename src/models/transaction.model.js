@@ -38,6 +38,16 @@ const transactionSchema = new mongoose.Schema({
         trim: true,
         default: ''
     },
+    rail: {
+        type: String,
+        enum: ['INTERNAL', 'IMPS', 'NEFT', 'RTGS', 'UPI', 'NETBANKING', 'SYSTEM'],
+        default: 'INTERNAL'
+    },
+    utr: {
+        type: String,
+        default: '',
+        index: true
+    },
     flagged: {
         type: Boolean,
         default: false

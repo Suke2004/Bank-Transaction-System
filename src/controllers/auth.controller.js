@@ -8,6 +8,7 @@ const transactionPinModel = require("../models/transactionPin.model");
 const otpService = require("../services/otp.service");
 const pinService = require("../services/pin.service");
 const notificationService = require("../services/notification.service");
+const totpService = require("../services/totp.service");
 const otpModel = require("../models/otp.model");
 const asyncHandler = require("../utils/asyncHandler");
 const logAudit = require("../utils/audit");
@@ -247,9 +248,12 @@ const verifyLoginOtpController = asyncHandler(async (req, res) => {
     return res.status(401).json({ message: "Invalid or expired login OTP" });
   }
 
-  // Reset login lockout stats
+  // Reset login lockout stats & record login metadata
+  const ipAddress = req.ip || req.connection?.remoteAddress || "Unknown";
   user.loginAttempts = 0;
   user.lockedUntil = null;
+  user.lastLoginAt = new Date();
+  user.lastLoginIp = ipAddress;
   await user.save();
 
   // Issue tokens
@@ -258,12 +262,20 @@ const verifyLoginOtpController = asyncHandler(async (req, res) => {
   logAudit(req, "USER_LOGIN_SUCCESS", { userId: user._id, email: user.email });
 
   // Send login alert notification
-  const ipAddress = req.ip || req.connection?.remoteAddress || "Unknown";
   const deviceInfo = req.headers["user-agent"] || "Unknown Device";
   await notificationService.createNotification(user._id, "LOGIN_ALERT", "New Login Detected", `Logged in from IP: ${ipAddress}`, { ipAddress, deviceInfo });
 
   res.status(200).json({
-    user: { _id: user._id, email: user.email, name: user.name, role: user.role },
+    user: {
+      _id: user._id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      totpEnabled: !!user.totpEnabled,
+      kycStatus: user.kycStatus || "VERIFIED",
+      lastLoginAt: user.lastLoginAt,
+      lastLoginIp: user.lastLoginIp,
+    },
     token: accessToken,
   });
 });
@@ -285,6 +297,10 @@ const getMeController = asyncHandler(async (req, res) => {
       role: user.role,
       createdAt: user.createdAt,
       notificationPreferences: user.notificationPreferences,
+      totpEnabled: !!user.totpEnabled,
+      kycStatus: user.kycStatus || "VERIFIED",
+      lastLoginAt: user.lastLoginAt || null,
+      lastLoginIp: user.lastLoginIp || "",
     },
     hasPinSetup: !!pinDoc,
   });
@@ -685,6 +701,79 @@ const updateNotificationPrefsController = asyncHandler(async (req, res) => {
   });
 });
 
+/* ─── AUTHENTICATOR TOTP (2FA) ──────────────────────────────────────── */
+
+/**
+ * POST /api/v1/auth/totp/setup
+ */
+const setupTotpController = asyncHandler(async (req, res) => {
+  const user = await userModel.findById(req.user._id).select("+totpSecret");
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
+  }
+
+  const secret = totpService.generateTotpSecret();
+  user.totpSecret = secret;
+  user.totpEnabled = false;
+  await user.save();
+
+  const otpauthUrl = totpService.buildOtpAuthUri({
+    secret,
+    email: user.email,
+    issuer: "Bank Ledger",
+  });
+
+  res.status(200).json({
+    secret,
+    otpauthUrl,
+  });
+});
+
+/**
+ * POST /api/v1/auth/totp/verify
+ */
+const verifyTotpSetupController = asyncHandler(async (req, res) => {
+  const { code } = req.body;
+  const user = await userModel.findById(req.user._id).select("+totpSecret");
+  if (!user || !user.totpSecret) {
+    return res.status(400).json({ message: "TOTP setup has not been initiated" });
+  }
+
+  const valid = totpService.verifyTotpToken(user.totpSecret, code);
+  if (!valid) {
+    return res.status(400).json({ message: "Invalid authenticator code" });
+  }
+
+  user.totpEnabled = true;
+  await user.save();
+  logAudit(req, "TOTP_ENABLED", { userId: user._id });
+
+  res.status(200).json({ message: "Authenticator app 2FA enabled", totpEnabled: true });
+});
+
+/**
+ * POST /api/v1/auth/totp/disable
+ */
+const disableTotpController = asyncHandler(async (req, res) => {
+  const { code } = req.body;
+  const user = await userModel.findById(req.user._id).select("+totpSecret");
+  if (!user || !user.totpEnabled || !user.totpSecret) {
+    return res.status(400).json({ message: "Authenticator 2FA is not enabled" });
+  }
+
+  const valid = totpService.verifyTotpToken(user.totpSecret, code);
+  if (!valid) {
+    return res.status(400).json({ message: "Invalid authenticator code" });
+  }
+
+  user.totpEnabled = false;
+  user.totpSecret = null;
+  await user.save();
+  logAudit(req, "TOTP_DISABLED", { userId: user._id });
+
+  res.status(200).json({ message: "Authenticator app 2FA disabled", totpEnabled: false });
+});
+
 module.exports = {
   userRegisterController,
   verifyEmailController,
@@ -707,4 +796,7 @@ module.exports = {
   revokeSessionController,
   revokeAllSessionsController,
   updateNotificationPrefsController,
+  setupTotpController,
+  verifyTotpSetupController,
+  disableTotpController,
 };

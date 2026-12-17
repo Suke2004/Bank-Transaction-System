@@ -86,4 +86,13 @@ router.delete("/sessions", authMiddleware, authController.revokeAllSessionsContr
 /* PATCH /api/v1/auth/notifications */
 router.patch("/notifications", authMiddleware, validateNotificationPrefs, authController.updateNotificationPrefsController);
 
+/* POST /api/v1/auth/totp/setup */
+router.post("/totp/setup", authMiddleware, authController.setupTotpController);
+
+/* POST /api/v1/auth/totp/verify */
+router.post("/totp/verify", authMiddleware, authController.verifyTotpSetupController);
+
+/* POST /api/v1/auth/totp/disable */
+router.post("/totp/disable", authMiddleware, authController.disableTotpController);
+
 module.exports = router;

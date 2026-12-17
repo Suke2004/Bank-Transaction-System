@@ -35,6 +35,10 @@ const accountSchema = new mongoose.Schema({
         type: Number,
         default: 0,
     },
+    balance: {
+        type: Number,
+        default: 0, // Materialized balance in integer paise, updated atomically with Ledger entries
+    },
 }, {
     timestamps: true,
 });
@@ -42,8 +46,18 @@ const accountSchema = new mongoose.Schema({
 accountSchema.index({ user: 1, status: 1 });
 
 accountSchema.methods.getBalance = async function (session = null) {
+    if (typeof this.balance === "number" && this.txSeq > 0) {
+        return this.balance;
+    }
+    return accountModel.reconcileBalance(this._id, session);
+};
+
+/**
+ * Reconciles and returns the authoritative balance from the append-only Ledger.
+ */
+accountSchema.statics.reconcileBalance = async function (accountId, session = null) {
     const pipeline = [
-        { $match: { account: this._id } },
+        { $match: { account: accountId } },
         {
             $group: {
                 _id: null,

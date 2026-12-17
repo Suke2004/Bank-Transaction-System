@@ -57,6 +57,9 @@ const AUDIT_ACTIONS = [
   "TRANSACTION_FLAGGED",
   "TRANSACTION_REVERSED",
   "CONFIG_UPDATED",
+  "DEPOSIT_COMPLETED",
+  "TOTP_ENABLED",
+  "TOTP_DISABLED",
 ];
 
 const auditLogSchema = new mongoose.Schema(

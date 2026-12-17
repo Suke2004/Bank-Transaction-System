@@ -385,6 +385,17 @@ const fundAccount = asyncHandler(async (req, res) => {
   try {
     session.startTransaction();
 
+    const updatedReserve = await accountModel.findOneAndUpdate(
+      { _id: reserveAccount._id },
+      { $inc: { balance: -amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+    const updatedTarget = await accountModel.findOneAndUpdate(
+      { _id: accountId },
+      { $inc: { balance: amountPaise, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+
     const idempotencyKey = `fund-${accountId}-${crypto.randomUUID()}`;
     transaction = await transactionModel.create(
       [
@@ -394,6 +405,8 @@ const fundAccount = asyncHandler(async (req, res) => {
           amount: amountPaise,
           idempotencyKey,
           description: "Administrative cash deposit",
+          rail: "SYSTEM",
+          utr: `BLR${Date.now().toString().slice(-8)}${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
           status: "PENDING",
         },
       ],
@@ -403,12 +416,28 @@ const fundAccount = asyncHandler(async (req, res) => {
 
     // Ledger entries
     await ledgerModel.create(
-      [{ account: reserveAccount._id, amount: amountPaise, transaction: transaction._id, type: "DEBIT" }],
+      [
+        {
+          account: reserveAccount._id,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "DEBIT",
+          balanceAfter: updatedReserve?.balance ?? null,
+        },
+      ],
       { session },
     );
 
     await ledgerModel.create(
-      [{ account: accountId, amount: amountPaise, transaction: transaction._id, type: "CREDIT" }],
+      [
+        {
+          account: accountId,
+          amount: amountPaise,
+          transaction: transaction._id,
+          type: "CREDIT",
+          balanceAfter: updatedTarget?.balance ?? null,
+        },
+      ],
       { session },
     );
 
@@ -595,6 +624,18 @@ const reverseTransaction = asyncHandler(async (req, res) => {
       throw err;
     }
 
+    const recipientAfter = recipientBalance - transaction.amount;
+    await accountModel.findOneAndUpdate(
+      { _id: transaction.toAccount },
+      { $inc: { balance: -transaction.amount } },
+      { session }
+    );
+    const updatedSender = await accountModel.findOneAndUpdate(
+      { _id: transaction.fromAccount },
+      { $inc: { balance: transaction.amount, txSeq: 1 } },
+      { returnDocument: "after", session }
+    );
+
     // Reverse double entry: DEBIT recipient (toAccount), CREDIT sender (fromAccount)
     await ledgerModel.create(
       [
@@ -603,6 +644,7 @@ const reverseTransaction = asyncHandler(async (req, res) => {
           amount: transaction.amount,
           transaction: transaction._id,
           type: "DEBIT",
+          balanceAfter: recipientAfter,
         },
       ],
       { session },
@@ -615,6 +657,7 @@ const reverseTransaction = asyncHandler(async (req, res) => {
           amount: transaction.amount,
           transaction: transaction._id,
           type: "CREDIT",
+          balanceAfter: updatedSender?.balance ?? null,
         },
       ],
       { session },

@@ -144,13 +144,17 @@ async function seed() {
         account: systemAcc._id,
         type: "DEBIT",
         amount: amountPaise,
+        balanceAfter: -amountPaise,
       }),
       ledgerModel.create({
         transaction: tx._id,
         account: acc1._id,
         type: "CREDIT",
         amount: amountPaise,
+        balanceAfter: amountPaise,
       }),
+      accountModel.updateOne({ _id: systemAcc._id }, { $set: { balance: -amountPaise, txSeq: 1 } }),
+      accountModel.updateOne({ _id: acc1._id }, { $set: { balance: amountPaise, txSeq: 1 } }),
     ]);
 
     console.log("Funded Alice's account with 50,000 INR.");
