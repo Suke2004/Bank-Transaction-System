@@ -38,6 +38,7 @@ export default function TransferPage() {
   const [isRawAccountId, setIsRawAccountId] = useState<boolean>(false);
   const [amount, setAmount] = useState<string>("");
   const [description, setDescription] = useState<string>("");
+  const [rail, setRail] = useState<"INTERNAL" | "IMPS" | "NEFT" | "RTGS">("INTERNAL");
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
 
   // Auth/Verification State
@@ -134,6 +135,7 @@ export default function TransferPage() {
         toAccount: toAccountId,
         amount: parseFloat(amount),
         description: description.trim() || undefined,
+        rail,
         pin: securityPin,
         idempotencyKey,
         otpToken: verificationOtp || undefined,
@@ -339,6 +341,44 @@ export default function TransferPage() {
                 className="form-input"
                 style={{ fontFamily: "var(--font-mono)", fontSize: "18px", fontWeight: 600 }}
               />
+            </div>
+
+            <div className="form-group" style={{ marginTop: "16px" }}>
+              <label className="form-label">Payment Rail</label>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "8px" }}>
+                {(
+                  [
+                    { id: "INTERNAL", label: "Internal", eta: "Instant" },
+                    { id: "IMPS", label: "IMPS", eta: "Instant" },
+                    { id: "NEFT", label: "NEFT", eta: "< 30m" },
+                    { id: "RTGS", label: "RTGS", eta: "High-Val" },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setRail(item.id)}
+                    style={{
+                      padding: "8px 6px",
+                      borderRadius: "8px",
+                      border: rail === item.id ? "1.5px solid var(--accent-primary)" : "1px solid var(--border)",
+                      background: rail === item.id ? "rgba(11, 79, 58, 0.08)" : "#ffffff",
+                      color: rail === item.id ? "var(--accent-primary)" : "var(--text-primary)",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "2px",
+                    }}
+                  >
+                    <span>{item.label}</span>
+                    <small style={{ fontSize: "10px", fontWeight: 500, color: "var(--text-secondary)" }}>
+                      {item.eta} • ₹0
+                    </small>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="form-group" style={{ marginTop: "16px" }}>

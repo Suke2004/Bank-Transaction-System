@@ -13,6 +13,10 @@ export interface User {
   role: "customer" | "teller" | "manager" | "admin" | "superAdmin";
   createdAt?: string;
   notificationPreferences: NotificationPreferences;
+  totpEnabled?: boolean;
+  kycStatus?: "PENDING" | "VERIFIED" | "RESTRICTED";
+  lastLoginAt?: string | null;
+  lastLoginIp?: string;
 }
 
 export interface Session {
@@ -100,6 +104,22 @@ export const sendAuthOtp = (purpose: "CHANGE_PASSWORD" | "CHANGE_PIN" | "ADD_BEN
 // PIN setup & verification
 export const setupPin = (pin: string) =>
   apiFetch<{ message: string }>("/api/v1/auth/pin/setup", { method: "POST", body: JSON.stringify({ pin }) });
+
+// Authenticator TOTP (2FA)
+export const setupTotp = () =>
+  apiFetch<{ secret: string; otpauthUrl: string }>("/api/v1/auth/totp/setup", { method: "POST" });
+
+export const verifyTotpSetup = (code: string) =>
+  apiFetch<{ message: string; totpEnabled: boolean }>("/api/v1/auth/totp/verify", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
+
+export const disableTotp = (code: string) =>
+  apiFetch<{ message: string; totpEnabled: boolean }>("/api/v1/auth/totp/disable", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
 
 export const verifyPin = (pin: string) =>
   apiFetch<{ message: string; valid: boolean }>("/api/v1/auth/pin/verify", { method: "POST", body: JSON.stringify({ pin }) });

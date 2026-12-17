@@ -76,7 +76,7 @@ export default function DashboardPage() {
       <FraudAlertBanner show={accounts.some(acc => acc.isFlaggedFraud)} />
 
       {/* Welcome & Greeting */}
-      <div className={styles.welcomeSection}>
+      <div className={styles.welcomeSection} style={{ flexWrap: "wrap", gap: "16px" }}>
         <div>
           <h1 className={styles.welcomeHeading}>
             {getGreeting()}, {user?.name || "User"} 👋
@@ -84,6 +84,47 @@ export default function DashboardPage() {
           <p className={styles.welcomeSubtitle}>
             Here is your financial ledger overview for today.
           </p>
+        </div>
+
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <span style={{
+            fontSize: "12px",
+            fontWeight: 600,
+            padding: "6px 12px",
+            borderRadius: "999px",
+            background: "rgba(11, 79, 58, 0.08)",
+            color: "var(--accent-primary)",
+            border: "1px solid rgba(11, 79, 58, 0.2)",
+          }}>
+            KYC: {user?.kycStatus || "VERIFIED"}
+          </span>
+          <Link
+            href="/security"
+            style={{
+              fontSize: "12px",
+              fontWeight: 600,
+              padding: "6px 12px",
+              borderRadius: "999px",
+              background: user?.totpEnabled ? "rgba(11, 79, 58, 0.08)" : "var(--surface-elevated)",
+              color: user?.totpEnabled ? "var(--accent-primary)" : "var(--text-secondary)",
+              border: "1px solid var(--border)",
+            }}
+          >
+            2FA App: {user?.totpEnabled ? "Enabled" : "Not Set"}
+          </Link>
+          {user?.lastLoginAt && (
+            <span style={{
+              fontSize: "12px",
+              color: "var(--text-secondary)",
+              padding: "6px 12px",
+              borderRadius: "999px",
+              background: "#ffffff",
+              border: "1px solid var(--border)",
+            }}>
+              Last sign-in: {new Date(user.lastLoginAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+              {user.lastLoginIp ? ` (${user.lastLoginIp})` : ""}
+            </span>
+          )}
         </div>
       </div>
 

@@ -59,6 +59,12 @@ export const getAccountDetail = (id: string): Promise<{ account: Account }> => a
 export const updateAccountNickname = (id: string, nickname: string): Promise<{ account: Account }> =>
   apiFetch(`/api/v1/accounts/${id}/nickname`, { method: "PATCH", body: JSON.stringify({ nickname }) });
 
+export const depositToAccount = (
+  id: string,
+  body: { amount: number; rail: "UPI" | "NETBANKING" | "IMPS"; description?: string; idempotencyKey?: string }
+): Promise<{ message: string; account: Account }> =>
+  apiFetch(`/api/v1/accounts/${id}/deposit`, { method: "POST", body: JSON.stringify(body) });
+
 export const getAccountStatement = (
   id: string,
   params: { from?: string; to?: string; page?: number; limit?: number } = {},

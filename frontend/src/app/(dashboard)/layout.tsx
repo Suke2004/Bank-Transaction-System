@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import { useAuth } from "@/lib/context/AuthContext";
 import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/layout/Navbar";
+import { SessionTimeoutGuard } from "@/components/layout/SessionTimeoutGuard";
 import { Skeleton } from "@/components/ui/Skeleton";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -37,6 +38,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100vh", backgroundColor: "var(--bg-deep)", color: "var(--text-primary)" }}>
       <Navbar />
+      <SessionTimeoutGuard />
       <main style={{ flex: 1, padding: "24px 24px 48px 24px", maxWidth: "1280px", width: "100%", margin: "0 auto" }}>
         {children}
       </main>

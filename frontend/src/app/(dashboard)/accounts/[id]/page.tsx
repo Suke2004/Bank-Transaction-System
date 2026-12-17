@@ -25,6 +25,7 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Download,
+  Printer,
   Trash2,
   Calendar,
   Info,
@@ -170,6 +171,10 @@ export default function AccountDetailPage() {
           </div>
 
           <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+            <button onClick={() => window.print()} className="btn btn-secondary">
+              <Printer size={18} />
+              <span>Print / PDF Statement</span>
+            </button>
             <button onClick={handleDownloadCsv} className="btn btn-secondary">
               <Download size={18} />
               <span>Download CSV</span>
@@ -222,7 +227,7 @@ export default function AccountDetailPage() {
 
           {/* Date Pickers */}
           <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(10,22,40,0.8)", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "#ffffff", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
               <Calendar size={16} style={{ color: "var(--text-secondary)" }} />
               <input
                 type="date"
@@ -232,7 +237,7 @@ export default function AccountDetailPage() {
               />
             </div>
             <span style={{ color: "var(--text-secondary)" }}>to</span>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(10,22,40,0.8)", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "#ffffff", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
               <Calendar size={16} style={{ color: "var(--text-secondary)" }} />
               <input
                 type="date"

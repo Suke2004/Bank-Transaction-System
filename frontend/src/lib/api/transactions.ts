@@ -16,6 +16,8 @@ export interface Transaction {
   amount: number;
   idempotencyKey: string;
   description: string;
+  rail?: string;
+  utr?: string;
   flagged: boolean;
   flagReason?: string;
   reversedBy?: string;
@@ -32,6 +34,7 @@ export interface TransactionPayload {
   idempotencyKey: string;
   description?: string;
   otpToken?: string;
+  rail?: "INTERNAL" | "IMPS" | "NEFT" | "RTGS";
 }
 
 export const createTransaction = (

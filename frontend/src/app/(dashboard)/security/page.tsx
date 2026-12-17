@@ -9,8 +9,12 @@ import {
   getSessions,
   revokeSession,
   revokeAllSessions,
+  setupTotp,
+  verifyTotpSetup,
+  disableTotp,
   Session,
 } from "@/lib/api/auth";
+import { useAuth } from "@/lib/context/AuthContext";
 import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 import { formatIST } from "@/lib/utils/date";
@@ -26,8 +30,15 @@ import {
 } from "lucide-react";
 
 export default function SecurityDashboardPage() {
+  const { user, refreshUser } = useAuth();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loadingSessions, setLoadingSessions] = useState<boolean>(true);
+
+  // TOTP 2FA state
+  const [totpSecret, setTotpSecret] = useState<string>("");
+  const [totpUri, setTotpUri] = useState<string>("");
+  const [totpCode, setTotpCode] = useState<string>("");
+  const [totpBusy, setTotpBusy] = useState<boolean>(false);
 
   // Password rotation state
   const [currentPassword, setCurrentPassword] = useState<string>("");
@@ -179,6 +190,51 @@ export default function SecurityDashboardPage() {
     }
   };
 
+  const handleInitTotp = async () => {
+    try {
+      setTotpBusy(true);
+      const res = await setupTotp();
+      setTotpSecret(res.secret);
+      setTotpUri(res.otpauthUrl);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Could not initialize TOTP setup"), "error");
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleVerifyTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setTotpBusy(true);
+      await verifyTotpSetup(totpCode.trim());
+      showToast("Authenticator app 2FA enabled", "success");
+      setTotpSecret("");
+      setTotpUri("");
+      setTotpCode("");
+      await refreshUser();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Invalid authenticator code"), "error");
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const handleDisableTotp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setTotpBusy(true);
+      await disableTotp(totpCode.trim());
+      showToast("Authenticator app 2FA disabled", "info");
+      setTotpCode("");
+      await refreshUser();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Invalid authenticator code"), "error");
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
       <div>
@@ -291,6 +347,86 @@ export default function SecurityDashboardPage() {
             </button>
           </form>
         </div>
+      </div>
+
+      {/* Authenticator App (TOTP 2FA) Card */}
+      <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <ShieldCheck size={20} style={{ color: "var(--accent-primary)" }} />
+            <div>
+              <h3 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Authenticator App (TOTP 2FA)</h3>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "2px" }}>
+                Enroll Google Authenticator, 1Password, or Authy for hardware-grade RFC 6238 verification.
+              </p>
+            </div>
+          </div>
+          <span style={{
+            fontSize: "12px",
+            fontWeight: 700,
+            padding: "5px 12px",
+            borderRadius: "999px",
+            background: user?.totpEnabled ? "rgba(11, 79, 58, 0.1)" : "var(--surface-elevated)",
+            color: user?.totpEnabled ? "var(--accent-primary)" : "var(--text-secondary)",
+          }}>
+            {user?.totpEnabled ? "ENABLED" : "NOT CONFIGURED"}
+          </span>
+        </div>
+
+        {user?.totpEnabled ? (
+          <form onSubmit={handleDisableTotp} style={{ display: "flex", gap: "12px", alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div className="form-group" style={{ marginBottom: 0, flex: "1 1 220px" }}>
+              <label className="form-label">6-Digit Authenticator Code to Disable</label>
+              <input
+                type="text"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+                placeholder="123456"
+                className="form-input mono-amount"
+                required
+              />
+            </div>
+            <button type="submit" className="btn btn-danger" disabled={totpBusy}>
+              {totpBusy ? "Disabling..." : "Disable 2FA"}
+            </button>
+          </form>
+        ) : totpSecret ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px", padding: "16px", borderRadius: "10px", background: "var(--surface-elevated)", border: "1px solid var(--border)" }}>
+            <div style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+              Add this manual key to your authenticator app:
+            </div>
+            <code style={{ fontFamily: "var(--font-mono)", fontSize: "15px", fontWeight: 700, color: "var(--text-primary)", wordBreak: "break-all" }}>
+              {totpSecret}
+            </code>
+            <div style={{ fontSize: "11px", color: "var(--text-secondary)", wordBreak: "break-all" }}>
+              URI: {totpUri}
+            </div>
+            <form onSubmit={handleVerifyTotp} style={{ display: "flex", gap: "12px", alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div className="form-group" style={{ marginBottom: 0, flex: "1 1 200px" }}>
+                <label className="form-label">Enter 6-Digit Code</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="000000"
+                  className="form-input mono-amount"
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={totpBusy}>
+                {totpBusy ? "Verifying..." : "Verify & Enable"}
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div>
+            <button type="button" className="btn btn-primary" onClick={handleInitTotp} disabled={totpBusy}>
+              {totpBusy ? "Generating Secret..." : "Set Up Authenticator App"}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Active sessions list card */}

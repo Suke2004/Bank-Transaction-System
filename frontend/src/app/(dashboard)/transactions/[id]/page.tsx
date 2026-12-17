@@ -142,6 +142,20 @@ export default function TransactionDetailPage() {
             <Badge label={transaction.status} />
           </div>
 
+          {transaction.rail && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ color: "var(--text-secondary)", fontSize: "14px" }}>Payment Rail</span>
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "var(--accent-navy)" }}>{transaction.rail}</span>
+            </div>
+          )}
+
+          {transaction.utr && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ color: "var(--text-secondary)", fontSize: "14px" }}>UTR Reference</span>
+              <span style={{ fontFamily: "var(--font-mono)", fontSize: "13px", fontWeight: 600 }}>{transaction.utr}</span>
+            </div>
+          )}
+
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--border)", paddingBottom: "16px" }}>
             <span style={{ color: "var(--text-secondary)", fontSize: "14px" }}>Timestamp</span>
             <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "14px" }}>
