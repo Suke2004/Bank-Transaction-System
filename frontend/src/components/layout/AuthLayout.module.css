@@ -167,6 +167,40 @@
   gap: 20px;
 }
 
+.formGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.formInput {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 14px;
+  color: var(--text-primary);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.formInput::placeholder {
+  color: #94a3b8;
+}
+
+.formInput:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(11, 79, 58, 0.12);
+}
+
 .checkboxLabel {
   display: flex;
   align-items: center;

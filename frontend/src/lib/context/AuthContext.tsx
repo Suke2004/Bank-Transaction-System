@@ -89,7 +89,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const handleSessionExpired = () => {
       setUser(null);
       setHasPinSetup(false);
-      router.push("/login?expired=true");
+      if (typeof window !== "undefined") {
+        const path = window.location.pathname;
+        const isPublicRoute =
+          path === "/v2" ||
+          path === "/v2/" ||
+          path.startsWith("/v2/login") ||
+          path.startsWith("/v2/register") ||
+          path.startsWith("/v2/forgot-password");
+        if (!isPublicRoute) {
+          router.push("/login?expired=true");
+        }
+      }
     };
 
     if (typeof window !== "undefined") {

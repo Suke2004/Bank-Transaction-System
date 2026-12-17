@@ -36,21 +36,31 @@ export interface AuthLoginSuccessResponse {
 }
 
 export const registerUser = (body: { name: string; email: string; password: string }) =>
-  apiFetch<AuthOtpInitResponse>("/api/v1/auth/register", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<AuthOtpInitResponse>("/api/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify(body),
+    skipAuthRefresh: true,
+  });
 
 export const verifyEmail = (body: { userId: string; otp: string }) =>
   apiFetch<AuthLoginSuccessResponse>("/api/v1/auth/verify-email", {
     method: "POST",
     body: JSON.stringify({ ...body, purpose: "REGISTER" }),
+    skipAuthRefresh: true,
   });
 
 export const loginUser = (body: { email: string; password: string }) =>
-  apiFetch<AuthOtpInitResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<AuthOtpInitResponse>("/api/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify(body),
+    skipAuthRefresh: true,
+  });
 
 export const verifyLoginOtp = (body: { userId: string; otp: string }) =>
   apiFetch<AuthLoginSuccessResponse>("/api/v1/auth/verify-login-otp", {
     method: "POST",
     body: JSON.stringify({ ...body, purpose: "LOGIN" }),
+    skipAuthRefresh: true,
   });
 
 export const logoutUser = () => apiFetch<{ message: string }>("/api/v1/auth/logout", { method: "POST" });
@@ -64,13 +74,25 @@ export const changeName = (body: { name: string; password: string }) =>
   apiFetch<{ message: string; user: User }>("/api/v1/auth/change-name", { method: "PATCH", body: JSON.stringify(body) });
 
 export const forgotPassword = (body: { email: string }) =>
-  apiFetch<{ message: string }>("/api/v1/auth/forgot-password", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<{ message: string }>("/api/v1/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify(body),
+    skipAuthRefresh: true,
+  });
 
 export const resetPassword = (body: { email?: string; userId?: string; otp: string; newPassword: string }) =>
-  apiFetch<{ message: string }>("/api/v1/auth/reset-password", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<{ message: string }>("/api/v1/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify(body),
+    skipAuthRefresh: true,
+  });
 
 export const resendOtp = (body: { userId?: string; email?: string; purpose: "LOGIN" | "REGISTER" | "FORGOT_PASSWORD" }) =>
-  apiFetch<{ message: string }>("/api/v1/auth/resend-otp", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<{ message: string }>("/api/v1/auth/resend-otp", {
+    method: "POST",
+    body: JSON.stringify(body),
+    skipAuthRefresh: true,
+  });
 
 export const sendAuthOtp = (purpose: "CHANGE_PASSWORD" | "CHANGE_PIN" | "ADD_BENEFICIARY" | "CLOSE_ACCOUNT" | "HIGH_VALUE_TRANSFER") =>
   apiFetch<{ message: string }>("/api/v1/auth/send-otp", { method: "POST", body: JSON.stringify({ purpose }) });

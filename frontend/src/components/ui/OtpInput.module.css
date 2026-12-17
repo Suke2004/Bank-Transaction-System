@@ -15,20 +15,21 @@
 .otpBox {
   width: 50px;
   height: 56px;
-  border-radius: 12px;
-  border: 2px solid var(--border);
-  background-color: rgba(10, 22, 40, 0.6);
-  font-size: 24px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  font-size: 22px;
   font-weight: 700;
+  font-family: var(--font-mono), monospace;
   text-align: center;
   color: var(--text-primary);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
 }
 
 .otpBox:focus {
-  border-color: var(--accent-blue);
-  box-shadow: 0 0 12px rgba(30, 111, 234, 0.25);
-  background-color: rgba(10, 22, 40, 0.9);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(11, 79, 58, 0.14);
+  background-color: #ffffff;
 }
 
 .shake {
