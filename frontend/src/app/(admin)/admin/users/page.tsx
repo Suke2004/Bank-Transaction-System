@@ -114,8 +114,8 @@ export default function AdminUsersListPage() {
                     <td style={{ padding: "16px 24px" }}>
                       <span style={{
                         fontSize: "11px",
-                        background: item.role !== "customer" ? "rgba(30, 111, 234, 0.15)" : "rgba(255, 255, 255, 0.05)",
-                        color: item.role !== "customer" ? "var(--accent-blue)" : "var(--text-secondary)",
+                        background: item.role !== "customer" ? "rgba(15, 41, 66, 0.1)" : "var(--surface-elevated)",
+                        color: item.role !== "customer" ? "var(--accent-navy)" : "var(--text-secondary)",
                         padding: "3px 8px",
                         borderRadius: "10px",
                         fontWeight: 600,

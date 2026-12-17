@@ -1,7 +1,7 @@
 .card {
-  background: linear-gradient(135deg, rgba(20, 29, 53, 0.94) 0%, rgba(11, 16, 32, 0.98) 100%);
+  background: var(--surface-card);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 14px;
   padding: 24px;
   display: flex;
   flex-direction: column;
@@ -9,14 +9,14 @@
   min-height: 224px;
   position: relative;
   overflow: hidden;
-  box-shadow: var(--shadow-md);
-  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.25s ease;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(30, 111, 234, 0.4);
-  box-shadow: 0 12px 30px rgba(30, 111, 234, 0.15);
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-md);
 }
 
 .frozenCard {
@@ -64,10 +64,10 @@
 }
 
 .nicknameInput {
-  background-color: rgba(6, 15, 30, 0.8);
-  border: 1px solid var(--accent-blue);
-  border-radius: 4px;
-  padding: 2px 6px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--accent-primary);
+  border-radius: 6px;
+  padding: 3px 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
@@ -147,7 +147,7 @@
   justify-content: space-between;
   align-items: center;
   z-index: 1;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid var(--border);
   padding-top: 12px;
 }
 

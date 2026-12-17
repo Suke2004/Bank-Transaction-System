@@ -111,7 +111,7 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="glass-card" style={{ padding: "24px", display: "flex", alignItems: "center", gap: "20px" }}>
-          <div style={{ background: "rgba(255, 255, 255, 0.05)", color: "var(--text-primary)", width: "48px", height: "48px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ background: "var(--surface-elevated)", color: "var(--text-primary)", width: "48px", height: "48px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <ArrowRightLeft size={22} />
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
@@ -122,7 +122,7 @@ export default function AdminDashboardPage() {
 
         <div className="glass-card" style={{ padding: "24px", display: "flex", alignItems: "center", gap: "20px" }}>
           <div style={{
-            background: totalFlagged > 0 ? "rgba(255, 77, 106, 0.12)" : "rgba(255, 255, 255, 0.05)",
+            background: totalFlagged > 0 ? "rgba(190, 18, 60, 0.1)" : "var(--surface-elevated)",
             color: totalFlagged > 0 ? "var(--error)" : "var(--text-secondary)",
             width: "48px",
             height: "48px",

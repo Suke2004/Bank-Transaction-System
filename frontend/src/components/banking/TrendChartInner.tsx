@@ -43,8 +43,8 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
       {
         label: "Incoming (Credits)",
         data: credits,
-        borderColor: "rgb(16, 185, 129)",
-        backgroundColor: "rgba(16, 185, 129, 0.14)",
+        borderColor: "#0B4F3A",
+        backgroundColor: "rgba(11, 79, 58, 0.1)",
         fill: true,
         tension: 0.35,
         pointRadius: 4,
@@ -53,8 +53,8 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
       {
         label: "Outgoing (Debits)",
         data: debits,
-        borderColor: "rgb(244, 63, 94)",
-        backgroundColor: "rgba(244, 63, 94, 0.1)",
+        borderColor: "#BE123C",
+        backgroundColor: "rgba(190, 18, 60, 0.08)",
         fill: true,
         tension: 0.35,
         pointRadius: 4,
@@ -63,8 +63,8 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
       {
         label: "Net Cash Flow",
         data: net,
-        borderColor: "rgb(59, 130, 246)",
-        backgroundColor: "rgba(59, 130, 246, 0.08)",
+        borderColor: "#0F2942",
+        backgroundColor: "rgba(15, 41, 66, 0.06)",
         borderDash: [5, 5],
         fill: false,
         tension: 0.35,
@@ -85,7 +85,7 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
       legend: {
         position: "top" as const,
         labels: {
-          color: "#8E9CAE",
+          color: "#475569",
           font: {
             family: "var(--font-sans), system-ui",
             weight: 600,
@@ -93,10 +93,10 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
         },
       },
       tooltip: {
-        backgroundColor: "#0F1629",
-        titleColor: "#F0F4FF",
-        bodyColor: "#F0F4FF",
-        borderColor: "#1F314F",
+        backgroundColor: "#0F172A",
+        titleColor: "#F8FAFC",
+        bodyColor: "#F8FAFC",
+        borderColor: "#334155",
         borderWidth: 1,
         padding: 12,
         cornerRadius: 8,
@@ -105,10 +105,10 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
     scales: {
       x: {
         grid: {
-          color: "rgba(31, 49, 79, 0.25)",
+          color: "#E2E8F0",
         },
         ticks: {
-          color: "#8E9CAE",
+          color: "#475569",
           font: {
             family: "var(--font-sans)",
           },
@@ -116,10 +116,10 @@ export const TrendChartInner: React.FC<TrendChartInnerProps> = ({ trendData }) =
       },
       y: {
         grid: {
-          color: "rgba(31, 49, 79, 0.25)",
+          color: "#E2E8F0",
         },
         ticks: {
-          color: "#8E9CAE",
+          color: "#475569",
           font: {
             family: "var(--font-mono)",
           },

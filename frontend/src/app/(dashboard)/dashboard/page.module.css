@@ -42,16 +42,16 @@
 }
 
 .heroNetWorthCard {
-  background: radial-gradient(circle at top right, rgba(30, 111, 234, 0.22), transparent 55%),
-    linear-gradient(145deg, rgba(20, 29, 53, 0.96) 0%, rgba(11, 16, 32, 0.98) 100%);
-  border: 1px solid rgba(59, 130, 246, 0.28);
-  border-radius: 20px;
+  background: linear-gradient(145deg, #0f2942 0%, #091a2c 100%);
+  border: 1px solid #1e3a5f;
+  border-radius: 16px;
   padding: 28px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 24px;
   box-shadow: var(--shadow-md);
+  color: #ffffff;
 }
 
 .heroTopRow {
@@ -62,11 +62,11 @@
 }
 
 .heroLabel {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text-secondary);
+  color: #cbd5e1;
 }
 
 .privacyBtn {
@@ -75,25 +75,26 @@
   gap: 6px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e2e8f0;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .privacyBtn:hover {
-  color: var(--text-primary);
-  border-color: var(--accent-blue);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .heroAmount {
   font-size: 42px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--text-primary);
+  color: #ffffff;
   line-height: 1.1;
 }
 
@@ -182,7 +183,7 @@
   gap: 8px;
   padding: 6px 12px 6px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   color: var(--text-primary);
   font-size: 13px;
@@ -191,16 +192,16 @@
 }
 
 .recipientPill:hover {
-  border-color: var(--accent-blue);
-  background: rgba(30, 111, 234, 0.12);
+  border-color: var(--accent-primary);
+  background: rgba(11, 79, 58, 0.08);
 }
 
 .recipientAvatar {
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  background: rgba(30, 111, 234, 0.25);
-  color: var(--accent-blue);
+  background: rgba(11, 79, 58, 0.12);
+  color: var(--accent-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -209,10 +210,10 @@
 }
 
 .metricCard {
-  background: linear-gradient(135deg, rgba(15, 29, 53, 0.9) 0%, rgba(10, 22, 40, 0.9) 100%);
+  background: var(--surface-card);
   border: 1px solid var(--border);
   padding: 24px;
-  border-radius: 16px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -222,7 +223,7 @@
 
 .metricCard:hover {
   transform: translateY(-2px);
-  border-color: rgba(30, 111, 234, 0.4);
+  border-color: #cbd5e1;
 }
 
 .iconWrapper {

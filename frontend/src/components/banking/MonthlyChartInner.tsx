@@ -31,16 +31,16 @@ export const MonthlyChartInner: React.FC<MonthlyChartInnerProps> = ({ chartData 
       {
         label: "Incoming (Credits)",
         data: chartData.credits,
-        backgroundColor: "rgba(0, 200, 150, 0.65)", // emerald
-        borderColor: "rgb(0, 200, 150)",
+        backgroundColor: "rgba(11, 79, 58, 0.78)",
+        borderColor: "#0B4F3A",
         borderWidth: 1,
         borderRadius: 6,
       },
       {
         label: "Outgoing (Debits)",
         data: chartData.debits,
-        backgroundColor: "rgba(255, 77, 106, 0.65)", // error/red
-        borderColor: "rgb(255, 77, 106)",
+        backgroundColor: "rgba(190, 18, 60, 0.75)",
+        borderColor: "#BE123C",
         borderWidth: 1,
         borderRadius: 6,
       },
@@ -54,7 +54,7 @@ export const MonthlyChartInner: React.FC<MonthlyChartInnerProps> = ({ chartData 
       legend: {
         position: "top" as const,
         labels: {
-          color: "#8E9CAE", // var(--text-secondary)
+          color: "#475569",
           font: {
             family: "var(--font-sans), system-ui",
             weight: 600,
@@ -62,10 +62,10 @@ export const MonthlyChartInner: React.FC<MonthlyChartInnerProps> = ({ chartData 
         },
       },
       tooltip: {
-        backgroundColor: "#0F1D35", // var(--surface)
-        titleColor: "#F0F4FF",
-        bodyColor: "#F0F4FF",
-        borderColor: "#1F314F",
+        backgroundColor: "#0F172A",
+        titleColor: "#F8FAFC",
+        bodyColor: "#F8FAFC",
+        borderColor: "#334155",
         borderWidth: 1,
         padding: 12,
         cornerRadius: 8,
@@ -74,10 +74,10 @@ export const MonthlyChartInner: React.FC<MonthlyChartInnerProps> = ({ chartData 
     scales: {
       x: {
         grid: {
-          color: "rgba(31, 49, 79, 0.2)",
+          color: "#E2E8F0",
         },
         ticks: {
-          color: "#8E9CAE",
+          color: "#475569",
           font: {
             family: "var(--font-sans)",
           },
@@ -85,12 +85,12 @@ export const MonthlyChartInner: React.FC<MonthlyChartInnerProps> = ({ chartData 
       },
       y: {
         grid: {
-          color: "rgba(31, 49, 79, 0.2)",
+          color: "#E2E8F0",
         },
         ticks: {
-          color: "#8E9CAE",
+          color: "#475569",
           font: {
-            family: "var(--font-sans)",
+            family: "var(--font-mono)",
           },
           callback: (value) => `₹${Number(value).toLocaleString("en-IN")}`,
         },
