@@ -3,9 +3,9 @@
   top: 0;
   z-index: 100;
   width: 100%;
-  background: rgba(6, 15, 30, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
   box-shadow: var(--shadow-sm);
 }
@@ -48,14 +48,15 @@
 }
 
 .menuItem a:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 
 .activeMenu a {
-  color: var(--text-primary);
-  background-color: rgba(30, 111, 234, 0.1);
-  border: 1px solid rgba(30, 111, 234, 0.15);
+  color: var(--accent-primary);
+  background-color: rgba(11, 79, 58, 0.08);
+  border: 1px solid rgba(11, 79, 58, 0.18);
+  font-weight: 600;
 }
 
 .actionsSection {
@@ -91,7 +92,7 @@
 }
 
 .bellButton:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 
@@ -186,7 +187,7 @@
 }
 
 .notificationItem:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: var(--surface-elevated);
 }
 
 .unreadDot {
@@ -235,7 +236,7 @@
 }
 
 .viewAllBtn:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: var(--surface-elevated);
 }
 
 /* User Dropdown */
@@ -244,15 +245,15 @@
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: var(--surface-elevated);
   padding: 6px 12px;
   border-radius: 50px;
   border: 1px solid var(--border);
-  transition: background-color 0.2s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .profileTrigger:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: #e2e8f0;
 }
 
 .avatar {
@@ -308,7 +309,7 @@
 }
 
 .profileLink:hover {
-  background-color: rgba(255, 255, 255, 0.02);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 
@@ -332,7 +333,7 @@
 }
 
 .mobileToggle:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 
@@ -342,7 +343,7 @@
   gap: 4px;
   padding: 12px 24px 16px;
   border-top: 1px solid var(--border);
-  background: rgba(6, 15, 30, 0.96);
+  background: var(--surface);
 }
 
 .mobileLink {
@@ -357,8 +358,9 @@
 }
 
 .activeMobileLink {
-  color: var(--text-primary);
-  background-color: rgba(30, 111, 234, 0.12);
+  color: var(--accent-primary);
+  background-color: rgba(11, 79, 58, 0.08);
+  font-weight: 600;
 }
 
 @media (max-width: 900px) {
@@ -384,7 +386,7 @@
   gap: 8px;
   padding: 6px 12px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-elevated);
   border: 1px solid var(--border);
   color: var(--text-secondary);
   font-size: 12px;
@@ -392,7 +394,7 @@
 }
 
 .cmdButton:hover {
-  border-color: rgba(59, 130, 246, 0.4);
+  border-color: var(--accent-primary);
   color: var(--text-primary);
 }
 
@@ -401,8 +403,8 @@
   font-size: 10px;
   padding: 2px 5px;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #ffffff;
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 1080px) {

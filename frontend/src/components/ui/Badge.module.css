@@ -31,7 +31,7 @@
 
 /* Role variants */
 .customer {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--surface-elevated);
   color: var(--text-secondary);
   border: 1px solid var(--border);
 }

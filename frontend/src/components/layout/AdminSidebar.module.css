@@ -63,7 +63,7 @@
 }
 
 .toggleBtn:hover {
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 
@@ -89,7 +89,7 @@
 }
 
 .navItem a:hover {
-  background-color: rgba(255, 255, 255, 0.03);
+  background-color: var(--surface-elevated);
   color: var(--text-primary);
 }
 

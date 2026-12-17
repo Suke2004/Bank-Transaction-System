@@ -145,7 +145,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Quick Command (Ctrl+K)">
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", background: "rgba(6, 9, 19, 0.8)", border: "1px solid var(--border)", padding: "10px 14px", borderRadius: "10px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", background: "var(--surface-elevated)", border: "1px solid var(--border)", padding: "10px 14px", borderRadius: "10px" }}>
           <Search size={16} style={{ color: "var(--text-secondary)" }} />
           <input
             type="text"
@@ -177,17 +177,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                   justifyContent: "space-between",
                   padding: "10px 12px",
                   borderRadius: "8px",
-                  background: "rgba(255, 255, 255, 0.02)",
+                  background: "var(--surface)",
                   border: "1px solid transparent",
                   textAlign: "left",
                   transition: "background 0.15s ease, border-color 0.15s ease",
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.background = "rgba(59, 130, 246, 0.1)";
-                  e.currentTarget.style.borderColor = "rgba(59, 130, 246, 0.25)";
+                  e.currentTarget.style.background = "rgba(11, 79, 58, 0.08)";
+                  e.currentTarget.style.borderColor = "rgba(11, 79, 58, 0.22)";
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.background = "rgba(255, 255, 255, 0.02)";
+                  e.currentTarget.style.background = "var(--surface)";
                   e.currentTarget.style.borderColor = "transparent";
                 }}
               >
