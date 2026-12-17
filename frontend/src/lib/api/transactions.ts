@@ -1,16 +1,16 @@
-import { apiFetch } from "./client";
+import { apiFetch, BASE_PATH, buildQueryString } from "./client";
 
 export interface Transaction {
   _id: string;
   fromAccount: {
     _id: string;
     nickname: string;
-    user: { name: string; email: string };
+    user: { _id?: string; name: string; email: string };
   };
   toAccount: {
     _id: string;
     nickname: string;
-    user: { name: string; email: string };
+    user: { _id?: string; name: string; email: string };
   };
   status: "PENDING" | "COMPLETED" | "FAILED" | "REVERSED";
   amount: number;
@@ -27,17 +27,18 @@ export interface Transaction {
 export interface TransactionPayload {
   fromAccount: string;
   toAccount: string;
-  amount: number; // in Rupees, frontend UI submits rupees, middleware converts to paise
+  amount: number;
   pin: string;
   idempotencyKey: string;
   description?: string;
-  otpToken?: string; // High-value confirmation OTP token if prompted
+  otpToken?: string;
 }
 
 export const createTransaction = (
   body: TransactionPayload,
 ): Promise<{
   pendingOtp?: boolean;
+  thresholdRupees?: number;
   message: string;
   transaction?: Transaction;
 }> => apiFetch("/api/v1/transaction", { method: "POST", body: JSON.stringify(body) });
@@ -48,19 +49,22 @@ export const getTransactions = (
   transactions: Transaction[];
   pagination: { page: number; limit: number; total: number; pages: number };
 }> => {
-  const query = new URLSearchParams(params as any).toString();
-  return apiFetch(`/api/v1/transaction?${query}`);
+  const query = buildQueryString(params);
+  return apiFetch(`/api/v1/transaction${query ? `?${query}` : ""}`);
 };
 
 export const exportTransactionsCsvUrl = (
   params: { status?: string; direction?: "SENT" | "RECEIVED"; from?: string; to?: string; search?: string } = {},
 ): string => {
-  const query = new URLSearchParams(params as any).toString();
-  return `/api/v1/transaction/export/csv?${query}`;
+  const query = buildQueryString(params);
+  return `${BASE_PATH}/api/v1/transaction/export/csv${query ? `?${query}` : ""}`;
 };
 
 export const getTransactionDetail = (id: string): Promise<{ transaction: Transaction }> =>
   apiFetch(`/api/v1/transaction/${id}`);
 
 export const fundAccountInitial = (body: { toAccount: string; amount: number; idempotencyKey: string }) =>
-  apiFetch("/api/v1/transaction/system/initial-funds", { method: "POST", body: JSON.stringify(body) });
+  apiFetch<{ message: string; transaction: Transaction }>("/api/v1/transaction/system/initial-funds", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });

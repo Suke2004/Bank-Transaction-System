@@ -23,7 +23,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   if (loading || !user || !hasPinSetup) {
     return (
       <div style={{ display: "flex", flexDirection: "column", height: "100vh", backgroundColor: "var(--bg-deep)", color: "var(--text-primary)" }}>
-        <div style={{ height: "70px", borderBottom: "1px solid var(--border-color)", padding: "0 24px", display: "flex", alignItems: "center" }}>
+        <div style={{ height: "70px", borderBottom: "1px solid var(--border)", padding: "0 24px", display: "flex", alignItems: "center" }}>
           <Skeleton width="120px" height="24px" />
         </div>
         <div style={{ flex: 1, padding: "40px", display: "flex", flexDirection: "column", gap: "24px" }}>

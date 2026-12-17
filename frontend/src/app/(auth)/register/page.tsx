@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import styles from "../../../components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { registerUser } from "../../../lib/api/auth";
+import { getErrorMessage } from "../../../lib/api/client";
 import { showToast } from "../../../lib/utils/toast";
 
 export default function RegisterPage() {
@@ -44,8 +45,8 @@ export default function RegisterPage() {
       return;
     }
 
-    if (password.length < 6) {
-      showToast("Password must be at least 6 characters long", "warning");
+    if (password.length < 8) {
+      showToast("Password must be at least 8 characters long", "warning");
       return;
     }
 
@@ -59,8 +60,8 @@ export default function RegisterPage() {
       const res = await registerUser({ name, email, password });
       showToast("Registration initiated. Verification OTP sent.", "success");
       router.push(`/register/otp?userId=${res.userId}`);
-    } catch (err: any) {
-      showToast(err.message || "Failed to register", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to register"), "error");
     } finally {
       setLoading(false);
     }
@@ -165,7 +166,7 @@ export default function RegisterPage() {
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary styles.submitBtn"
+              className={`btn btn-primary ${styles.submitBtn}`}
               style={{ width: "100%", padding: "14px", fontSize: "16px", marginTop: "10px" }}
             >
               {loading ? "Creating Account..." : "Register"}

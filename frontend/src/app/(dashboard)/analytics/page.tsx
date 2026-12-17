@@ -1,57 +1,55 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { 
-  getMonthlyAnalytics, 
-  getTrendAnalytics, 
-  MonthlyAnalytics, 
-  TrendItem 
+import {
+  getMonthlyAnalytics,
+  getTrendAnalytics,
+  MonthlyAnalytics,
+  TrendItem,
 } from "@/lib/api/analytics";
+import { getErrorMessage } from "@/lib/api/client";
 import { formatRupees } from "@/lib/utils/currency";
 import { showToast } from "@/lib/utils/toast";
 import { MonthlyChart } from "@/components/banking/MonthlyChart";
+import { TrendChart } from "@/components/banking/TrendChart";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  DollarSign, 
-  Briefcase, 
-  BarChart3, 
-  ArrowRight,
-  ShieldCheck
+import {
+  TrendingUp,
+  TrendingDown,
+  DollarSign,
 } from "lucide-react";
 
 export default function AnalyticsPage() {
   const currentYear = new Date().getFullYear();
-  const currentMonth = new Date().getMonth() + 1; // 1-indexed
+  const currentMonth = new Date().getMonth() + 1;
 
-  // Filters state
   const [year, setYear] = useState<number>(currentYear);
   const [month, setMonth] = useState<number>(currentMonth);
-  
-  // Data states
+
   const [monthlyData, setMonthlyData] = useState<MonthlyAnalytics | null>(null);
   const [trendData, setTrendData] = useState<TrendItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const loadAnalytics = async () => {
-    try {
-      setLoading(true);
-      const [monthlyRes, trendRes] = await Promise.all([
-        getMonthlyAnalytics({ year, month }),
-        getTrendAnalytics({ months: 6 })
-      ]);
-      setMonthlyData(monthlyRes.analytics || null);
-      setTrendData(trendRes.trend || []);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load analytics data", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadAnalytics();
+    let active = true;
+    (async () => {
+      try {
+        const [monthlyRes, trendRes] = await Promise.all([
+          getMonthlyAnalytics({ year, month }),
+          getTrendAnalytics({ months: 6 }),
+        ]);
+        if (!active) return;
+        setMonthlyData(monthlyRes.analytics || null);
+        setTrendData(trendRes.trend || []);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load analytics data"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [year, month]);
 
   const monthsList = [
@@ -66,10 +64,20 @@ export default function AnalyticsPage() {
     { value: 9, name: "September" },
     { value: 10, name: "October" },
     { value: 11, name: "November" },
-    { value: 12, name: "December" }
+    { value: 12, name: "December" },
   ];
 
   const yearsList = [currentYear, currentYear - 1, currentYear - 2];
+
+  const chartLabels = monthlyData?.weeklyBreakdown?.length
+    ? monthlyData.weeklyBreakdown.map((w) => w.week)
+    : ["Monthly Flow"];
+  const chartCredits = monthlyData?.weeklyBreakdown?.length
+    ? monthlyData.weeklyBreakdown.map((w) => w.credit)
+    : [monthlyData?.totalCredit || 0];
+  const chartDebits = monthlyData?.weeklyBreakdown?.length
+    ? monthlyData.weeklyBreakdown.map((w) => w.debit)
+    : [monthlyData?.totalDebit || 0];
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
@@ -80,11 +88,10 @@ export default function AnalyticsPage() {
           <p style={{ color: "var(--text-secondary)" }}>Review transaction volumes, net growth, and cash flow history.</p>
         </div>
 
-        {/* Date Pickers */}
         <div style={{ display: "flex", gap: "12px" }}>
-          <select 
-            value={month} 
-            onChange={(e) => setMonth(parseInt(e.target.value))}
+          <select
+            value={month}
+            onChange={(e) => { setLoading(true); setMonth(parseInt(e.target.value, 10)); }}
             className="form-input"
             style={{ width: "140px", padding: "10px 16px" }}
           >
@@ -92,9 +99,9 @@ export default function AnalyticsPage() {
               <option key={m.value} value={m.value}>{m.name}</option>
             ))}
           </select>
-          <select 
-            value={year} 
-            onChange={(e) => setYear(parseInt(e.target.value))}
+          <select
+            value={year}
+            onChange={(e) => { setLoading(true); setYear(parseInt(e.target.value, 10)); }}
             className="form-input"
             style={{ width: "100px", padding: "10px 16px" }}
           >
@@ -106,7 +113,7 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Top Level Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "24px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "24px" }}>
         <div className="glass-card" style={{ padding: "24px", display: "flex", alignItems: "center", gap: "20px" }}>
           <div style={{ background: "rgba(30, 111, 234, 0.15)", color: "var(--accent-blue)", width: "52px", height: "52px", borderRadius: "12px", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <DollarSign size={24} />
@@ -157,26 +164,24 @@ export default function AnalyticsPage() {
       </div>
 
       {/* Main Graph & Account Breakdown */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "24px" }}>
-        {/* Graph */}
+      <div className="responsive-split">
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Cash Flow Aggregation</h2>
+          <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Weekly Cash Flow Breakdown</h2>
           <div style={{ height: "300px", display: "flex", alignItems: "center", justifyContent: "center" }}>
             {loading ? (
               <Skeleton width="100%" height="260px" />
             ) : (
-              <MonthlyChart 
+              <MonthlyChart
                 chartData={{
-                  labels: ["Monthly Flow"],
-                  credits: [monthlyData?.totalCredit || 0],
-                  debits: [monthlyData?.totalDebit || 0]
+                  labels: chartLabels,
+                  credits: chartCredits,
+                  debits: chartDebits,
                 }}
               />
             )}
           </div>
         </div>
 
-        {/* Account breakdown list */}
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Ledger Account Performance</h2>
 
@@ -193,16 +198,16 @@ export default function AnalyticsPage() {
               </p>
             ) : (
               monthlyData.accountBreakdown.map((breakdown) => (
-                <div 
-                  key={breakdown.accountId} 
-                  style={{ 
-                    display: "flex", 
-                    flexDirection: "column", 
-                    gap: "8px", 
-                    padding: "16px", 
-                    background: "rgba(10,22,40,0.4)", 
-                    border: "1px solid var(--border)", 
-                    borderRadius: "10px" 
+                <div
+                  key={breakdown.accountId}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                    padding: "16px",
+                    background: "rgba(10,22,40,0.4)",
+                    border: "1px solid var(--border)",
+                    borderRadius: "10px",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -230,9 +235,14 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* 6 Month Trend Historical Table */}
+      {/* 6 Month Trend Historical Chart & Table */}
       <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
         <h2 style={{ fontSize: "18px", fontWeight: 600 }}>6-Month Volume Trends</h2>
+        {!loading && trendData.length > 0 && (
+          <div style={{ height: "280px" }}>
+            <TrendChart trendData={trendData} />
+          </div>
+        )}
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "14px" }}>
             <thead>
@@ -240,7 +250,7 @@ export default function AnalyticsPage() {
                 <th style={{ padding: "12px 16px" }}>Month</th>
                 <th style={{ padding: "12px 16px" }}>Total Volume Credited</th>
                 <th style={{ padding: "12px 16px" }}>Total Volume Debited</th>
-                <th style={{ padding: "12px 16px", textAnchor: "end", textAlign: "right" }}>Net Cash Growth</th>
+                <th style={{ padding: "12px 16px", textAlign: "right" }}>Net Cash Growth</th>
               </tr>
             </thead>
             <tbody>

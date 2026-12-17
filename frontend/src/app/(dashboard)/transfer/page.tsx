@@ -5,99 +5,95 @@ import { useRouter } from "next/navigation";
 import { getAccounts, Account } from "@/lib/api/accounts";
 import { getBeneficiaries, Beneficiary } from "@/lib/api/beneficiaries";
 import { createTransaction, Transaction } from "@/lib/api/transactions";
+import { sendAuthOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { formatRupees } from "@/lib/utils/currency";
 import { generateIdempotencyKey } from "@/lib/utils/uuid";
 import { showToast } from "@/lib/utils/toast";
 import { PinInput } from "@/components/ui/PinInput";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  Send, 
-  ShieldCheck, 
-  CheckCircle, 
-  XCircle, 
+import {
+  ArrowRight,
+  ShieldCheck,
+  CheckCircle,
+  XCircle,
   AlertCircle,
-  Clock,
-  QrCode
 } from "lucide-react";
 
 export default function TransferPage() {
   const router = useRouter();
-  
+
   // Step tracking: 1 = Form, 2 = Review, 3 = Verify, 4 = Result
   const [step, setStep] = useState<number>(1);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  
+
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
-  
+
   // Form State
   const [fromAccountId, setFromAccountId] = useState<string>("");
   const [toAccountId, setToAccountId] = useState<string>("");
   const [isRawAccountId, setIsRawAccountId] = useState<boolean>(false);
   const [amount, setAmount] = useState<string>("");
   const [description, setDescription] = useState<string>("");
-  const [idempotencyKey, setIdempotencyKey] = useState<string>("");
+  const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
 
   // Auth/Verification State
   const [pin, setPin] = useState<string>("");
+  const [pinError, setPinError] = useState<boolean>(false);
   const [otpRequired, setOtpRequired] = useState<boolean>(false);
-  const [otpToken, setOtpToken] = useState<string>("");
+  const [otpError, setOtpError] = useState<boolean>(false);
+  const [thresholdRupees, setThresholdRupees] = useState<number>(10000);
 
   // Result State
   const [resultTx, setResultTx] = useState<Transaction | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
 
   useEffect(() => {
-    const loadData = async () => {
+    let active = true;
+    (async () => {
       try {
-        setLoading(true);
         const [accsRes, bensRes] = await Promise.all([
           getAccounts(),
-          getBeneficiaries()
+          getBeneficiaries(),
         ]);
-        
-        // Filter out closed/frozen from-accounts
-        const activeAccs = (accsRes.accounts || []).filter(a => a.status === "ACTIVE");
+        if (!active) return;
+
+        const activeAccs = (accsRes.accounts || []).filter((a) => a.status === "ACTIVE");
         setAccounts(activeAccs);
         const activeBens = bensRes.beneficiaries || [];
         setBeneficiaries(activeBens);
 
-        if (activeAccs.length > 0) {
+        const searchParams = new URLSearchParams(window.location.search);
+        const fromParam = searchParams.get("fromAccountId");
+        if (fromParam && activeAccs.some((a) => a._id === fromParam)) {
+          setFromAccountId(fromParam);
+        } else if (activeAccs.length > 0) {
           setFromAccountId(activeAccs[0]._id);
         }
 
-        // Check for prefilled recipient query parameter
-        const searchParams = new URLSearchParams(window.location.search);
-        const toParam = searchParams.get("to");
+        const toParam = searchParams.get("toAccountId") || searchParams.get("to");
         if (toParam) {
-          const isSaved = activeBens.some(b => b.accountId._id === toParam);
-          if (isSaved) {
-            setIsRawAccountId(false);
-            setToAccountId(toParam);
-          } else {
-            setIsRawAccountId(true);
-            setToAccountId(toParam);
-          }
+          const isSaved = activeBens.some((b) => b.accountId?._id === toParam);
+          setIsRawAccountId(!isSaved);
+          setToAccountId(toParam);
         }
-      } catch (err: any) {
-        showToast(err.message || "Failed to load initial data", "error");
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load initial data"), "error");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
+    })();
+    return () => {
+      active = false;
     };
-
-    loadData();
-    setIdempotencyKey(generateIdempotencyKey());
   }, []);
 
-  const selectedFromAccount = accounts.find(a => a._id === fromAccountId);
-  const selectedBeneficiary = beneficiaries.find(b => b.accountId._id === toAccountId);
+  const selectedFromAccount = accounts.find((a) => a._id === fromAccountId);
+  const selectedBeneficiary = beneficiaries.find((b) => b.accountId?._id === toAccountId);
 
-  // Form Submission/Review
   const handleProceedToReview = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fromAccountId || !toAccountId) {
@@ -121,14 +117,17 @@ export default function TransferPage() {
       return;
     }
 
+    setPinError(false);
+    setOtpError(false);
     setStep(2);
   };
 
-  // Trigger Transaction Dispatch
   const handleExecuteTransfer = async (securityPin: string, verificationOtp?: string) => {
     try {
       setSubmitting(true);
       setErrorMsg("");
+      setPinError(false);
+      setOtpError(false);
 
       const res = await createTransaction({
         fromAccount: fromAccountId,
@@ -137,30 +136,45 @@ export default function TransferPage() {
         description: description.trim() || undefined,
         pin: securityPin,
         idempotencyKey,
-        otpToken: verificationOtp || undefined
+        otpToken: verificationOtp || undefined,
       });
 
       if (res.pendingOtp) {
         setOtpRequired(true);
-        setPin(securityPin); // Cache pin for retry
-        setStep(3); // Stay/Transition on Verify step, but with OTP render
+        if (res.thresholdRupees) setThresholdRupees(res.thresholdRupees);
+        setPin(securityPin);
+        setStep(3);
         showToast("High-value verification OTP sent to your email", "info");
       } else {
         setResultTx(res.transaction || null);
         setStep(4);
         showToast("Funds transferred successfully", "success");
       }
-    } catch (err: any) {
-      if (err.message && err.message.toLowerCase().includes("pin")) {
-        showToast(err.message, "error");
-        // Reset pin input
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "An unexpected error occurred during transfer");
+      const lower = msg.toLowerCase();
+      if (lower.includes("pin")) {
+        setPinError(true);
+        showToast(msg, "error");
         setPin("");
+      } else if (lower.includes("otp")) {
+        setOtpError(true);
+        showToast(msg, "error");
       } else {
-        setErrorMsg(err.message || "An unexpected error occurred during transfer");
+        setErrorMsg(msg);
         setStep(4);
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendHighValueOtp = async () => {
+    try {
+      await sendAuthOtp("HIGH_VALUE_TRANSFER");
+      showToast("High-value verification OTP resent to your email", "success");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to resend OTP"), "error");
     }
   };
 
@@ -169,8 +183,9 @@ export default function TransferPage() {
     setAmount("");
     setDescription("");
     setPin("");
+    setPinError(false);
     setOtpRequired(false);
-    setOtpToken("");
+    setOtpError(false);
     setIdempotencyKey(generateIdempotencyKey());
     setResultTx(null);
     setErrorMsg("");
@@ -193,21 +208,21 @@ export default function TransferPage() {
         <div style={{ position: "absolute", top: "50%", left: 0, width: `${((step - 1) / 3) * 100}%`, height: "2px", background: "var(--accent-blue)", zIndex: 2, transition: "width 0.3s ease" }} />
 
         {[1, 2, 3, 4].map((s) => (
-          <div 
-            key={s} 
-            style={{ 
-              width: "36px", 
-              height: "36px", 
-              borderRadius: "50%", 
-              background: step > s ? "var(--accent-blue)" : step === s ? "var(--bg-deep)" : "var(--surface)", 
+          <div
+            key={s}
+            style={{
+              width: "36px",
+              height: "36px",
+              borderRadius: "50%",
+              background: step > s ? "var(--accent-blue)" : step === s ? "var(--bg-deep)" : "var(--surface)",
               border: `2px solid ${step >= s ? "var(--accent-blue)" : "var(--border)"}`,
-              color: step >= s ? "#fff" : "var(--text-secondary)", 
-              display: "flex", 
-              alignItems: "center", 
-              justifyContent: "center", 
-              fontWeight: 600, 
+              color: step >= s ? "#fff" : "var(--text-secondary)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: 600,
               fontSize: "14px",
-              zIndex: 3 
+              zIndex: 3,
             }}
           >
             {s}
@@ -223,11 +238,10 @@ export default function TransferPage() {
 
             <div className="form-group">
               <label className="form-label">Source Ledger Account</label>
-              <select 
-                value={fromAccountId} 
+              <select
+                value={fromAccountId}
                 onChange={(e) => setFromAccountId(e.target.value)}
                 className="form-input"
-                style={{ appearance: "none", backgroundImage: "radial-gradient(var(--text-secondary) 1px, transparent 0)", backgroundSize: "8px 8px" }}
               >
                 {accounts.map((acc) => (
                   <option key={acc._id} value={acc._id}>
@@ -245,8 +259,8 @@ export default function TransferPage() {
             <div className="form-group" style={{ marginTop: "16px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
                 <label className="form-label" style={{ margin: 0 }}>Recipient Account</label>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={() => { setIsRawAccountId(!isRawAccountId); setToAccountId(""); }}
                   style={{ fontSize: "13px", color: "var(--accent-blue)", fontWeight: 500 }}
                 >
@@ -254,9 +268,39 @@ export default function TransferPage() {
                 </button>
               </div>
 
+              {beneficiaries.length > 0 && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                  {beneficiaries.slice(0, 4).map((ben) => {
+                    const selected = !isRawAccountId && toAccountId === ben.accountId._id;
+                    return (
+                      <button
+                        key={ben._id}
+                        type="button"
+                        onClick={() => {
+                          setIsRawAccountId(false);
+                          setToAccountId(ben.accountId._id);
+                        }}
+                        style={{
+                          padding: "5px 12px",
+                          borderRadius: "999px",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          border: selected ? "1px solid var(--accent-blue)" : "1px solid var(--border)",
+                          background: selected ? "rgba(30, 111, 234, 0.16)" : "rgba(255,255,255,0.03)",
+                          color: "var(--text-primary)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {ben.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {isRawAccountId ? (
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   value={toAccountId}
                   onChange={(e) => setToAccountId(e.target.value)}
                   placeholder="Paste 24-character hexadecimal account ID"
@@ -266,8 +310,8 @@ export default function TransferPage() {
                   className="form-input"
                 />
               ) : (
-                <select 
-                  value={toAccountId} 
+                <select
+                  value={toAccountId}
                   onChange={(e) => setToAccountId(e.target.value)}
                   className="form-input"
                   required
@@ -284,11 +328,11 @@ export default function TransferPage() {
 
             <div className="form-group" style={{ marginTop: "16px" }}>
               <label className="form-label">Transfer Amount (INR)</label>
-              <input 
-                type="number" 
-                step="0.01" 
+              <input
+                type="number"
+                step="0.01"
                 min="0.01"
-                value={amount} 
+                value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="₹ 0.00"
                 required
@@ -299,9 +343,9 @@ export default function TransferPage() {
 
             <div className="form-group" style={{ marginTop: "16px" }}>
               <label className="form-label">Memo / Description (Optional)</label>
-              <input 
-                type="text" 
-                value={description} 
+              <input
+                type="text"
+                value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="e.g. Invoice payment"
                 maxLength={200}
@@ -322,24 +366,38 @@ export default function TransferPage() {
             <h1 style={{ fontSize: "22px", fontWeight: 700, marginBottom: "24px" }}>Review Transaction</h1>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "16px", background: "var(--surface)", padding: "20px", borderRadius: "12px", border: "1px solid var(--border)", marginBottom: "32px" }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                 <span style={{ color: "var(--text-secondary)" }}>Source Account</span>
                 <span style={{ fontWeight: 600 }}>
                   {selectedFromAccount?.nickname || "Corporate Ledger"} (...{fromAccountId.slice(-6)})
                 </span>
               </div>
-              
-              <div style={{ display: "flex", justifyContent: "space-between" }}>
+
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                 <span style={{ color: "var(--text-secondary)" }}>Destination Account</span>
                 <span style={{ fontWeight: 600 }}>
                   {isRawAccountId ? `External Account (...${toAccountId.slice(-6)})` : selectedBeneficiary?.name || "Direct Transfer"}
                 </span>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px dashed var(--border)", paddingBottom: "12px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
                 <span style={{ color: "var(--text-secondary)" }}>Description</span>
                 <span style={{ fontStyle: description ? "normal" : "italic" }}>{description || "No memo"}</span>
               </div>
+
+              <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Transfer Fee</span>
+                <span style={{ color: "var(--accent-emerald)", fontWeight: 600 }}>₹0.00 (Instant Ledger)</span>
+              </div>
+
+              {selectedFromAccount && (
+                <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "1px dashed var(--border)", paddingBottom: "12px", gap: "12px" }}>
+                  <span style={{ color: "var(--text-secondary)" }}>Balance After Transfer</span>
+                  <span className="mono-amount" style={{ fontWeight: 600 }}>
+                    {formatRupees(Math.max(0, selectedFromAccount.balance - parseFloat(amount)))}
+                  </span>
+                </div>
+              )}
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "8px" }}>
                 <span style={{ color: "var(--text-secondary)", fontSize: "15px" }}>Total Transfer Amount</span>
@@ -372,7 +430,10 @@ export default function TransferPage() {
                 </p>
 
                 <div style={{ display: "flex", justifyContent: "center", marginBottom: "40px" }}>
-                  <PinInput onComplete={(securityPin: string) => handleExecuteTransfer(securityPin)} />
+                  <PinInput
+                    onComplete={(securityPin: string) => void handleExecuteTransfer(securityPin)}
+                    isError={pinError}
+                  />
                 </div>
               </>
             ) : (
@@ -380,18 +441,22 @@ export default function TransferPage() {
                 <AlertCircle size={48} style={{ color: "var(--accent-emerald)", margin: "0 auto 16px auto" }} />
                 <h1 style={{ fontSize: "22px", fontWeight: 700, marginBottom: "8px" }}>High Value OTP Required</h1>
                 <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "32px" }}>
-                  This transfer exceeds the limits threshold (₹10,000). A verification code has been sent to your email.
+                  This transfer meets or exceeds the high-value threshold ({formatRupees(thresholdRupees)}). A verification code has been sent to your email.
                 </p>
 
                 <div style={{ display: "flex", justifyContent: "center", marginBottom: "40px" }}>
-                  <OtpInput onComplete={(otp: string) => handleExecuteTransfer(pin, otp)} onResend={async () => { await handleExecuteTransfer(pin); }} />
+                  <OtpInput
+                    onComplete={(otp: string) => void handleExecuteTransfer(pin, otp)}
+                    onResend={handleResendHighValueOtp}
+                    isError={otpError}
+                  />
                 </div>
               </>
             )}
 
-            <button 
-              onClick={() => { setStep(2); setOtpRequired(false); }} 
-              className="btn btn-secondary" 
+            <button
+              onClick={() => { setStep(2); setOtpRequired(false); setPinError(false); setOtpError(false); }}
+              className="btn btn-secondary"
               disabled={submitting}
               style={{ width: "100%" }}
             >
@@ -412,9 +477,9 @@ export default function TransferPage() {
                 </p>
 
                 <div style={{ background: "var(--surface)", padding: "24px", borderRadius: "12px", border: "1px solid var(--border)", textAlign: "left", display: "flex", flexDirection: "column", gap: "12px", marginBottom: "32px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", gap: "12px" }}>
                     <span style={{ color: "var(--text-secondary)" }}>Transaction ID</span>
-                    <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }}>{resultTx._id}</span>
+                    <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, wordBreak: "break-all" }}>{resultTx._id}</span>
                   </div>
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px" }}>
                     <span style={{ color: "var(--text-secondary)" }}>Amount Sent</span>
@@ -432,7 +497,10 @@ export default function TransferPage() {
                   </div>
                 </div>
 
-                <div style={{ display: "flex", gap: "12px" }}>
+                <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                  <button onClick={() => router.push(`/transactions/${resultTx._id}`)} className="btn btn-secondary" style={{ flex: 1 }}>
+                    View Official Receipt
+                  </button>
                   <button onClick={() => router.push("/dashboard")} className="btn btn-secondary" style={{ flex: 1 }}>
                     Dashboard
                   </button>

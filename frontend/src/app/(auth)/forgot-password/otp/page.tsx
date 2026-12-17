@@ -1,41 +1,39 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import React, { useEffect, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import styles from "@/components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { resendOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 
 function ForgotPasswordOtpContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  
-  const userId = searchParams.get("userId");
-  const [error, setError] = useState<boolean>(false);
+  const email = typeof window !== "undefined" ? sessionStorage.getItem("reset_email") : null;
 
   useEffect(() => {
-    if (!userId) {
+    if (!email) {
       showToast("Recovery context missing. Please start over.", "error");
       router.push("/forgot-password");
     }
-  }, [userId, router]);
+  }, [email, router]);
 
   const handleOtpComplete = (otp: string) => {
-    if (!userId) return;
+    if (!email) return;
+    sessionStorage.setItem("reset_otp", otp);
     showToast("OTP code entered. Please set your new password.", "success");
-    // Pass both userId and otp to the final reset page
-    router.push(`/forgot-password/reset?userId=${userId}&otp=${otp}`);
+    router.push("/forgot-password/reset");
   };
 
   const handleResendOtp = async () => {
-    if (!userId) return;
+    if (!email) return;
     try {
-      await resendOtp({ userId, purpose: "FORGOT_PASSWORD" });
+      await resendOtp({ email, purpose: "FORGOT_PASSWORD" });
       showToast("Recovery code resent to email", "success");
-    } catch (err: any) {
-      showToast(err.message || "Failed to resend code", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to resend code"), "error");
     }
   };
 
@@ -73,7 +71,6 @@ function ForgotPasswordOtpContent() {
           <OtpInput
             onComplete={handleOtpComplete}
             onResend={handleResendOtp}
-            isError={error}
           />
 
           <button

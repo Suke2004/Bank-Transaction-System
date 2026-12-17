@@ -14,6 +14,7 @@ const jetbrainsMono = JetBrains_Mono({
 
 import { AuthProvider } from "@/lib/context/AuthContext";
 import { NotificationProvider } from "@/lib/context/NotificationContext";
+import { PrivacyProvider } from "@/lib/context/PrivacyContext";
 import { Toast } from "@/components/ui/Toast";
 
 export const metadata: Metadata = {
@@ -30,10 +31,12 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="antialiased">
         <AuthProvider>
-          <NotificationProvider>
-            {children}
-            <Toast />
-          </NotificationProvider>
+          <PrivacyProvider>
+            <NotificationProvider>
+              {children}
+              <Toast />
+            </NotificationProvider>
+          </PrivacyProvider>
         </AuthProvider>
       </body>
     </html>

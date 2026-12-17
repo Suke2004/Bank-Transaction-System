@@ -1,32 +1,34 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import styles from "@/components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { resetPassword } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 
 function ResetPasswordContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  
-  const userId = searchParams.get("userId");
-  const otp = searchParams.get("otp");
+
+  const email = typeof window !== "undefined" ? sessionStorage.getItem("reset_email") : null;
+  const otp = typeof window !== "undefined" ? sessionStorage.getItem("reset_otp") : null;
 
   const [password, setPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!userId || !otp) {
-      showToast("Access token context missing. Please restart recovery.", "error");
+    if (!email || !otp) {
+      showToast("Recovery context missing. Please restart recovery.", "error");
       router.push("/forgot-password");
     }
-  }, [userId, otp, router]);
+  }, [email, otp, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!email || !otp) return;
+
     if (!password || !confirmPassword) {
       showToast("All fields are required", "warning");
       return;
@@ -37,18 +39,20 @@ function ResetPasswordContent() {
       return;
     }
 
-    if (password.length < 6) {
-      showToast("Password must be at least 6 characters long", "warning");
+    if (password.length < 8 || !/\d/.test(password)) {
+      showToast("Password must be at least 8 characters and contain a number", "warning");
       return;
     }
 
     try {
       setLoading(true);
-      await resetPassword({ userId, otp, newPassword: password });
+      await resetPassword({ email, otp, newPassword: password });
+      sessionStorage.removeItem("reset_email");
+      sessionStorage.removeItem("reset_otp");
       showToast("Password updated successfully! Please login.", "success");
       router.push("/login");
-    } catch (err: any) {
-      showToast(err.message || "Failed to reset password", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to reset password"), "error");
     } finally {
       setLoading(false);
     }
@@ -113,7 +117,7 @@ function ResetPasswordContent() {
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary styles.submitBtn"
+              className={`btn btn-primary ${styles.submitBtn}`}
               style={{ width: "100%", padding: "14px", fontSize: "16px", marginTop: "10px" }}
             >
               {loading ? "Updating Credentials..." : "Update Password"}

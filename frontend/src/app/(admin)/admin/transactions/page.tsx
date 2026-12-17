@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { 
-  adminGetTransactions, 
-  adminFlagTransaction, 
-  adminReverseTransaction 
+import React, { useEffect, useState, useCallback, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  adminGetTransactions,
+  adminGetTransactionDetail,
+  adminFlagTransaction,
+  adminReverseTransaction,
 } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
 import { useAuth } from "@/lib/context/AuthContext";
 import { Transaction } from "@/lib/api/transactions";
 import { formatRupees } from "@/lib/utils/currency";
@@ -15,12 +18,13 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Badge } from "@/components/ui/Badge";
 import { Pagination } from "@/components/ui/Pagination";
 import { Modal } from "@/components/ui/Modal";
-import { ShieldAlert, RefreshCw, Eye, AlertCircle, FileText } from "lucide-react";
+import { ShieldAlert, RefreshCw, Eye } from "lucide-react";
 
-export default function AdminTransactionsControlPage() {
+function AdminTransactionsContent() {
   const { user: currentUser } = useAuth();
+  const searchParams = useSearchParams();
+  const inspectId = searchParams.get("id");
 
-  // Data State
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -29,42 +33,75 @@ export default function AdminTransactionsControlPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalTransactions, setTotalTransactions] = useState<number>(0);
 
-  // Selected item states
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
-  
-  // Modal control states
   const [flagModalOpen, setFlagModalOpen] = useState<boolean>(false);
   const [flagReason, setFlagReason] = useState<string>("");
   const [submittingFlag, setSubmittingFlag] = useState<boolean>(false);
-
   const [detailModalOpen, setDetailModalOpen] = useState<boolean>(false);
-
   const [reversing, setReversing] = useState<boolean>(false);
 
-  const fetchTransactions = async () => {
+  const fetchTransactions = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await adminGetTransactions({
         status: statusFilter || undefined,
         flagged: flaggedFilter || undefined,
         page,
-        limit: 10
+        limit: 10,
       });
       setTransactions(res.transactions || []);
       setTotalPages(res.pagination?.pages || 1);
       setTotalTransactions(res.pagination?.total || 0);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load transaction history", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to load transaction history"), "error");
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchTransactions();
   }, [statusFilter, flaggedFilter, page]);
 
-  // Actions
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetTransactions({
+          status: statusFilter || undefined,
+          flagged: flaggedFilter || undefined,
+          page,
+          limit: 10,
+        });
+        if (!active) return;
+        setTransactions(res.transactions || []);
+        setTotalPages(res.pagination?.pages || 1);
+        setTotalTransactions(res.pagination?.total || 0);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load transaction history"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [statusFilter, flaggedFilter, page]);
+
+  // Support deep-linking from /admin flagged transactions table (?id=...)
+  useEffect(() => {
+    if (!inspectId) return;
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetTransactionDetail(inspectId);
+        if (!active) return;
+        setSelectedTx(res.transaction);
+        setDetailModalOpen(true);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to inspect transaction"), "error");
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [inspectId]);
+
   const handleFlagSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTx) return;
@@ -80,9 +117,9 @@ export default function AdminTransactionsControlPage() {
       setFlagModalOpen(false);
       setFlagReason("");
       setSelectedTx(null);
-      fetchTransactions();
-    } catch (err: any) {
-      showToast(err.message || "Failed to flag transaction", "error");
+      void fetchTransactions();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to flag transaction"), "error");
     } finally {
       setSubmittingFlag(false);
     }
@@ -94,9 +131,9 @@ export default function AdminTransactionsControlPage() {
         setReversing(true);
         await adminReverseTransaction(txId);
         showToast("Transaction reversed successfully", "success");
-        fetchTransactions();
-      } catch (err: any) {
-        showToast(err.message || "Failed to reverse transaction", "error");
+        void fetchTransactions();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "Failed to reverse transaction"), "error");
       } finally {
         setReversing(false);
       }
@@ -107,18 +144,16 @@ export default function AdminTransactionsControlPage() {
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
-      {/* Header */}
       <div>
         <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>System Ledger Transfers</h1>
         <p style={{ color: "var(--text-secondary)" }}>Audit all transaction flows, mark transfers for AML compliance reviews, or issue ledger reversals.</p>
       </div>
 
-      {/* Filter panel */}
       <div className="glass-card" style={{ padding: "16px", display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
-        <select 
-          value={statusFilter} 
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-          className="form-input" 
+        <select
+          value={statusFilter}
+          onChange={(e) => { setLoading(true); setStatusFilter(e.target.value); setPage(1); }}
+          className="form-input"
           style={{ width: "200px", padding: "10px 16px" }}
         >
           <option value="">All Statuses</option>
@@ -128,19 +163,17 @@ export default function AdminTransactionsControlPage() {
           <option value="REVERSED">REVERSED</option>
         </select>
 
-        {/* Flagged Checkbox */}
         <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "14px", cursor: "pointer" }}>
-          <input 
-            type="checkbox" 
+          <input
+            type="checkbox"
             checked={flaggedFilter}
-            onChange={(e) => { setFlaggedFilter(e.target.checked); setPage(1); }}
+            onChange={(e) => { setLoading(true); setFlaggedFilter(e.target.checked); setPage(1); }}
             style={{ width: "16px", height: "16px", accentColor: "var(--accent-blue)" }}
           />
           <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>Suspicious/Flagged Only</span>
         </label>
       </div>
 
-      {/* Transactions Table */}
       <div className="glass-card" style={{ padding: 0 }}>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "14px" }}>
@@ -197,14 +230,14 @@ export default function AdminTransactionsControlPage() {
                       <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                         <Badge label={tx.status} />
                         {tx.flagged && (
-                          <span style={{ 
-                            fontSize: "10px", 
-                            background: "rgba(255, 77, 106, 0.15)", 
-                            color: "var(--error)", 
-                            padding: "2px 6px", 
+                          <span style={{
+                            fontSize: "10px",
+                            background: "rgba(255, 77, 106, 0.15)",
+                            color: "var(--error)",
+                            padding: "2px 6px",
                             borderRadius: "6px",
                             fontWeight: 600,
-                            width: "fit-content"
+                            width: "fit-content",
                           }}>
                             FLAGGED SUSPICIOUS
                           </span>
@@ -213,8 +246,7 @@ export default function AdminTransactionsControlPage() {
                     </td>
                     <td style={{ padding: "16px 24px", textAlign: "right" }}>
                       <div style={{ display: "inline-flex", gap: "8px" }}>
-                        {/* Inspect details */}
-                        <button 
+                        <button
                           onClick={() => { setSelectedTx(tx); setDetailModalOpen(true); }}
                           className="btn btn-secondary"
                           style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px" }}
@@ -225,9 +257,8 @@ export default function AdminTransactionsControlPage() {
 
                         {isManagerOrAbove && (
                           <>
-                            {/* Flag Suspicious */}
                             {!tx.flagged && tx.status !== "FAILED" && (
-                              <button 
+                              <button
                                 onClick={() => { setSelectedTx(tx); setFlagModalOpen(true); }}
                                 className="btn btn-secondary"
                                 style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--error)" }}
@@ -237,10 +268,9 @@ export default function AdminTransactionsControlPage() {
                               </button>
                             )}
 
-                            {/* Reverse completed transfer */}
                             {tx.status === "COMPLETED" && (
-                              <button 
-                                onClick={() => handleReverse(tx._id)}
+                              <button
+                                onClick={() => void handleReverse(tx._id)}
                                 className="btn btn-secondary"
                                 style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--accent-blue)" }}
                                 disabled={reversing}
@@ -261,23 +291,22 @@ export default function AdminTransactionsControlPage() {
         </div>
       </div>
 
-      {/* Pagination */}
       {!loading && totalPages > 1 && (
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Pagination 
-            page={page} 
-            totalPages={totalPages} 
+          <Pagination
+            page={page}
+            totalPages={totalPages}
             totalItems={totalTransactions}
             limit={10}
-            onPageChange={setPage} 
+            onPageChange={(newPage) => { setLoading(true); setPage(newPage); }}
           />
         </div>
       )}
 
       {/* Flag suspicious transaction modal */}
       {flagModalOpen && (
-        <Modal 
-          isOpen={flagModalOpen} 
+        <Modal
+          isOpen={flagModalOpen}
           onClose={() => !submittingFlag && setFlagModalOpen(false)}
           title="Flag Ledger Entry"
         >
@@ -288,8 +317,8 @@ export default function AdminTransactionsControlPage() {
 
             <div className="form-group">
               <label className="form-label">Suspicion Reason</label>
-              <textarea 
-                value={flagReason} 
+              <textarea
+                value={flagReason}
                 onChange={(e) => setFlagReason(e.target.value)}
                 placeholder="e.g. Unusually large transfer size, possible laundering pattern"
                 required
@@ -300,16 +329,16 @@ export default function AdminTransactionsControlPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setFlagModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setFlagModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submittingFlag}
               >
                 Cancel
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-danger"
                 disabled={submittingFlag}
               >
@@ -322,16 +351,15 @@ export default function AdminTransactionsControlPage() {
 
       {/* Detail Inspection Modal */}
       {detailModalOpen && selectedTx && (
-        <Modal 
-          isOpen={detailModalOpen} 
+        <Modal
+          isOpen={detailModalOpen}
           onClose={() => setDetailModalOpen(false)}
           title="Transaction Audit Record"
         >
-
           <div style={{ display: "flex", flexDirection: "column", gap: "16px", fontSize: "14px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: "12px" }}>
               <span style={{ color: "var(--text-secondary)" }}>Transaction ID</span>
-              <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600 }}>{selectedTx._id}</span>
+              <span style={{ fontFamily: "var(--font-mono)", fontWeight: 600, wordBreak: "break-all" }}>{selectedTx._id}</span>
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between" }}>
@@ -385,9 +413,9 @@ export default function AdminTransactionsControlPage() {
             </div>
           </div>
 
-          <button 
-            onClick={() => setDetailModalOpen(false)} 
-            className="btn btn-secondary" 
+          <button
+            onClick={() => setDetailModalOpen(false)}
+            className="btn btn-secondary"
             style={{ width: "100%", marginTop: "24px" }}
           >
             Close Inspector
@@ -395,5 +423,13 @@ export default function AdminTransactionsControlPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+export default function AdminTransactionsControlPage() {
+  return (
+    <Suspense fallback={<Skeleton height="300px" />}>
+      <AdminTransactionsContent />
+    </Suspense>
   );
 }

@@ -2,7 +2,7 @@
 
 import React from "react";
 import styles from "./TransactionRow.module.css";
-import { ArrowUpRight, ArrowDownLeft, RefreshCw } from "lucide-react";
+import { ArrowUpRight, ArrowDownLeft, RefreshCw, ArrowRightLeft } from "lucide-react";
 import { Transaction } from "../../lib/api/transactions";
 import { formatRupees } from "../../lib/utils/currency";
 import { relativeTime, formatIST } from "../../lib/utils/date";
@@ -19,10 +19,19 @@ export const TransactionRow: React.FC<TransactionRowProps> = ({ transaction }) =
 
   if (!user) return null;
 
-  // Resolve direction (CREDIT/DEBIT) based on ownership
-  const isDebit = transaction.fromAccount?.user?.email === user.email;
+  const fromOwned =
+    transaction.fromAccount?.user?._id === user._id ||
+    transaction.fromAccount?.user?.email === user.email;
+  const toOwned =
+    transaction.toAccount?.user?._id === user._id ||
+    transaction.toAccount?.user?.email === user.email;
 
-  const counterpartyName = isDebit
+  const isSelfTransfer = fromOwned && toOwned;
+  const isDebit = fromOwned && !toOwned;
+
+  const counterpartyName = isSelfTransfer
+    ? `${transaction.fromAccount?.nickname || "Source"} → ${transaction.toAccount?.nickname || "Destination"}`
+    : isDebit
     ? transaction.toAccount?.user?.name || "External Account"
     : transaction.fromAccount?.user?.name || "System/External";
 
@@ -36,6 +45,8 @@ export const TransactionRow: React.FC<TransactionRowProps> = ({ transaction }) =
         >
           {isReversed ? (
             <RefreshCw size={18} />
+          ) : isSelfTransfer ? (
+            <ArrowRightLeft size={18} />
           ) : isDebit ? (
             <ArrowUpRight size={18} />
           ) : (
@@ -45,7 +56,7 @@ export const TransactionRow: React.FC<TransactionRowProps> = ({ transaction }) =
 
         <div className={styles.details}>
           <span className={styles.counterparty}>
-            {isDebit ? `To: ${counterpartyName}` : `From: ${counterpartyName}`}
+            {isSelfTransfer ? `Internal: ${counterpartyName}` : isDebit ? `To: ${counterpartyName}` : `From: ${counterpartyName}`}
           </span>
           <span className={styles.description} title={transaction.description}>
             {transaction.description || "Bank transfer"}
@@ -58,9 +69,9 @@ export const TransactionRow: React.FC<TransactionRowProps> = ({ transaction }) =
 
       <div className={styles.rightSection}>
         <span
-          className={`${styles.amount} ${isDebit ? styles.debitAmount : styles.creditAmount}`}
+          className={`${styles.amount} ${isSelfTransfer ? "" : isDebit ? styles.debitAmount : styles.creditAmount}`}
         >
-          {isReversed ? "" : isDebit ? "-" : "+"}
+          {isReversed || isSelfTransfer ? "" : isDebit ? "-" : "+"}
           {formatRupees(transaction.amount)}
         </span>
         <Badge label={transaction.status} />

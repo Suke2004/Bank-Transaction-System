@@ -117,3 +117,17 @@
   width: 0;
   pointer-events: none;
 }
+
+@media (max-width: 768px) {
+  .sidebar {
+    width: 72px;
+  }
+  .adminLabel {
+    display: none;
+  }
+  .label {
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+  }
+}

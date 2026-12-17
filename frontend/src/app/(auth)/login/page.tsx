@@ -4,8 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import styles from "../../../components/layout/AuthLayout.module.css";
-import { Wallet, Shield } from "lucide-react";
+import { Wallet } from "lucide-react";
 import { loginUser } from "../../../lib/api/auth";
+import { getErrorMessage } from "../../../lib/api/client";
 import { showToast } from "../../../lib/utils/toast";
 
 export default function LoginPage() {
@@ -33,8 +34,8 @@ export default function LoginPage() {
         showToast("Logged in successfully", "success");
         router.push("/dashboard");
       }
-    } catch (err: any) {
-      showToast(err.message || "Invalid email or password", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Invalid email or password"), "error");
     } finally {
       setLoading(false);
     }
@@ -45,7 +46,7 @@ export default function LoginPage() {
       {/* Brand Section Left */}
       <div className={styles.brandSection}>
         <div className={styles.brandAccent} />
-        
+
         <div className={styles.brandLogo}>
           <Wallet className={styles.brandLogoIcon} size={28} />
           <span>BANK LEDGER</span>
@@ -53,27 +54,57 @@ export default function LoginPage() {
 
         <div className={styles.brandContent}>
           <h1 className={styles.tagline}>
-            Security of a <span className={styles.taglineHighlight}>vault</span>.<br />
-            Simplicity of a tap.
+            Enterprise-grade{" "}
+            <span className={styles.taglineHighlight}>financial integrity</span>
+            <br />
+            for modern organizations.
           </h1>
+          <div className={styles.metrics}>
+            <div>
+              <span>99.99%</span>
+              <small>Uptime</small>
+            </div>
+
+            <div>
+              <span>256-bit</span>
+              <small>Encryption</small>
+            </div>
+
+            <div>
+              <span>24/7</span>
+              <small>Monitoring</small>
+            </div>
+          </div>
           <p className={styles.description}>
-            Experience premium double-entry bookkeeping, multi-factor security clearance, and real-time transaction tracking tailored for institutional compliance.
+            Experience premium double-entry bookkeeping, multi-factor security
+            clearance, and real-time transaction tracking tailored for
+            institutional compliance.
           </p>
         </div>
 
         <div className={styles.brandFooter}>
-          © 2026 Bank Ledger Inc. All rights reserved. Secure connection guaranteed.
+          © 2026 Bank Ledger Inc. All rights reserved. Secure connection
+          guaranteed.
         </div>
       </div>
 
       {/* Form Section Right */}
       <div className={styles.formSection}>
-        <div className="glass-card" style={{ width: "100%", maxWidth: "420px", padding: "40px", display: "flex", flexDirection: "column", gap: "28px" }}>
+        <div
+          className='glass-card'
+          style={{
+            width: "100%",
+            maxWidth: "420px",
+            padding: "40px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "28px",
+          }}>
           <div className={styles.formHeader}>
             <h2 className={styles.formTitle}>Sign In</h2>
             <p className={styles.formSubtitle}>
               New to Bank Ledger?{" "}
-              <Link href="/register" className={styles.linkText}>
+              <Link href='/register' className={styles.linkText}>
                 Create an account
               </Link>
             </p>
@@ -81,40 +112,54 @@ export default function LoginPage() {
 
           <form onSubmit={handleSubmit} className={styles.form}>
             <div className={styles.formGroup}>
-              <label className={styles.formLabel}>Corporate Email Address</label>
+              <label className={styles.formLabel}>
+                Corporate Email Address
+              </label>
               <input
-                type="email"
+                type='email'
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@company.com"
+                placeholder='name@company.com'
                 required
                 className={styles.formInput}
               />
             </div>
 
             <div className={styles.formGroup}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}>
                 <label className={styles.formLabel}>Password</label>
-                <Link href="/forgot-password" className={styles.linkText} style={{ fontSize: "13px" }}>
+                <Link
+                  href='/forgot-password'
+                  className={styles.linkText}
+                  style={{ fontSize: "13px" }}>
                   Forgot password?
                 </Link>
               </div>
               <input
-                type="password"
+                type='password'
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder='••••••••'
                 required
                 className={styles.formInput}
               />
             </div>
 
             <button
-              type="submit"
+              type='submit'
               disabled={loading}
-              className="btn btn-primary styles.submitBtn"
-              style={{ width: "100%", padding: "14px", fontSize: "16px", marginTop: "10px" }}
-            >
+              className={`btn btn-primary ${styles.submitBtn}`}
+              style={{
+                width: "100%",
+                padding: "14px",
+                fontSize: "16px",
+                marginTop: "10px",
+              }}>
               {loading ? "Verifying Credentials..." : "Continue"}
             </button>
           </form>

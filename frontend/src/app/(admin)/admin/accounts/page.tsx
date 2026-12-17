@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { 
-  adminGetAccounts, 
-  adminFreezeAccount, 
-  adminUnfreezeAccount, 
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  adminGetAccounts,
+  adminFreezeAccount,
+  adminUnfreezeAccount,
   adminSetAccountLimit,
-  adminFundAccount 
+  adminFundAccount,
+  adminCloseAccount,
 } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
 import { useAuth } from "@/lib/context/AuthContext";
 import { Account } from "@/lib/api/accounts";
 import { formatRupees } from "@/lib/utils/currency";
@@ -16,12 +18,12 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Badge } from "@/components/ui/Badge";
 import { Pagination } from "@/components/ui/Pagination";
 import { Modal } from "@/components/ui/Modal";
-import { ShieldAlert, Snowflake, Flame, ShieldCheck, Landmark, Edit, CreditCard } from "lucide-react";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { Snowflake, Flame, Landmark, Edit, XCircle } from "lucide-react";
 
 export default function AdminAccountsControlPage() {
   const { user: currentUser } = useAuth();
-  
-  // Data State
+
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -29,10 +31,8 @@ export default function AdminAccountsControlPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalAccounts, setTotalAccounts] = useState<number>(0);
 
-  // Selected Account details for actions
   const [selectedAcc, setSelectedAcc] = useState<Account | null>(null);
 
-  // Modal control States
   const [freezeModalOpen, setFreezeModalOpen] = useState<boolean>(false);
   const [freezeReason, setFreezeReason] = useState<string>("");
   const [submittingFreeze, setSubmittingFreeze] = useState<boolean>(false);
@@ -45,29 +45,50 @@ export default function AdminAccountsControlPage() {
   const [fundAmount, setFundAmount] = useState<string>("");
   const [submittingFund, setSubmittingFund] = useState<boolean>(false);
 
-  const fetchAccounts = async () => {
+  const [closeModalOpen, setCloseModalOpen] = useState<boolean>(false);
+  const [submittingClose, setSubmittingClose] = useState<boolean>(false);
+
+  const fetchAccounts = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await adminGetAccounts({
         status: statusFilter || undefined,
         page,
-        limit: 10
+        limit: 10,
       });
       setAccounts(res.accounts || []);
       setTotalPages(res.pagination?.pages || 1);
       setTotalAccounts(res.pagination?.total || 0);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load bank ledger accounts", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to load bank ledger accounts"), "error");
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchAccounts();
   }, [statusFilter, page]);
 
-  // Actions
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetAccounts({
+          status: statusFilter || undefined,
+          page,
+          limit: 10,
+        });
+        if (!active) return;
+        setAccounts(res.accounts || []);
+        setTotalPages(res.pagination?.pages || 1);
+        setTotalAccounts(res.pagination?.total || 0);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load bank ledger accounts"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [statusFilter, page]);
+
   const handleFreeze = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAcc) return;
@@ -83,9 +104,9 @@ export default function AdminAccountsControlPage() {
       setFreezeModalOpen(false);
       setFreezeReason("");
       setSelectedAcc(null);
-      fetchAccounts();
-    } catch (err: any) {
-      showToast(err.message || "Failed to freeze account", "error");
+      void fetchAccounts();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to freeze account"), "error");
     } finally {
       setSubmittingFreeze(false);
     }
@@ -96,10 +117,26 @@ export default function AdminAccountsControlPage() {
       try {
         await adminUnfreezeAccount(accId);
         showToast("Ledger account un-frozen successfully", "success");
-        fetchAccounts();
-      } catch (err: any) {
-        showToast(err.message || "Failed to unfreeze account", "error");
+        void fetchAccounts();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "Failed to unfreeze account"), "error");
       }
+    }
+  };
+
+  const handleConfirmClose = async () => {
+    if (!selectedAcc) return;
+    try {
+      setSubmittingClose(true);
+      await adminCloseAccount(selectedAcc._id);
+      showToast("Account ledger permanently closed", "success");
+      setCloseModalOpen(false);
+      setSelectedAcc(null);
+      void fetchAccounts();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to close account"), "error");
+    } finally {
+      setSubmittingClose(false);
     }
   };
 
@@ -107,18 +144,23 @@ export default function AdminAccountsControlPage() {
     e.preventDefault();
     if (!selectedAcc) return;
 
+    const trimmed = limitAmount.trim();
+    const parsedLimit = trimmed === "" ? null : parseFloat(trimmed);
+    if (parsedLimit !== null && (isNaN(parsedLimit) || parsedLimit < 0)) {
+      showToast("Daily limit must be a valid non-negative amount", "warning");
+      return;
+    }
+
     try {
       setSubmittingLimit(true);
-      // If empty string, pass null to reset to system default limit
-      const parsedLimit = limitAmount.trim() === "" ? null : parseFloat(limitAmount);
       await adminSetAccountLimit(selectedAcc._id, parsedLimit);
       showToast("Account limits updated", "success");
       setLimitModalOpen(false);
       setLimitAmount("");
       setSelectedAcc(null);
-      fetchAccounts();
-    } catch (err: any) {
-      showToast(err.message || "Failed to adjust daily limit", "error");
+      void fetchAccounts();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to adjust daily limit"), "error");
     } finally {
       setSubmittingLimit(false);
     }
@@ -140,9 +182,9 @@ export default function AdminAccountsControlPage() {
       setFundModalOpen(false);
       setFundAmount("");
       setSelectedAcc(null);
-      fetchAccounts();
-    } catch (err: any) {
-      showToast(err.message || "Failed to credit account", "error");
+      void fetchAccounts();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to credit account"), "error");
     } finally {
       setSubmittingFund(false);
     }
@@ -153,18 +195,16 @@ export default function AdminAccountsControlPage() {
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
-      {/* Header */}
       <div>
         <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>Ledger Accounts Control</h1>
         <p style={{ color: "var(--text-secondary)" }}>Manage individual ledgers, configure custom daily caps, and issue system credits.</p>
       </div>
 
-      {/* Filter panel */}
       <div className="glass-card" style={{ padding: "16px", display: "flex", gap: "16px" }}>
-        <select 
-          value={statusFilter} 
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-          className="form-input" 
+        <select
+          value={statusFilter}
+          onChange={(e) => { setLoading(true); setStatusFilter(e.target.value); setPage(1); }}
+          className="form-input"
           style={{ width: "200px", padding: "10px 16px" }}
         >
           <option value="">All Statuses</option>
@@ -174,7 +214,6 @@ export default function AdminAccountsControlPage() {
         </select>
       </div>
 
-      {/* Accounts Directory table */}
       <div className="glass-card" style={{ padding: 0 }}>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "14px" }}>
@@ -219,15 +258,18 @@ export default function AdminAccountsControlPage() {
                     <td style={{ padding: "16px 24px", fontFamily: "var(--font-mono)", fontWeight: 700 }}>
                       {formatRupees(acc.balance)}
                     </td>
-                    <td style={{ padding: "16px 24px", fontFamily: "var(--font-mono)", color: acc.dailyLimit ? "var(--text-primary)" : "var(--text-secondary)" }}>
-                      {acc.dailyLimit ? formatRupees(acc.dailyLimit) : "System Default"}
+                    <td style={{ padding: "16px 24px", fontFamily: "var(--font-mono)", color: acc.dailyLimit !== null ? "var(--text-primary)" : "var(--text-secondary)" }}>
+                      {acc.dailyLimit !== null ? formatRupees(acc.dailyLimit) : "System Default"}
                     </td>
                     <td style={{ padding: "16px 24px", textAlign: "right" }}>
                       {isManagerOrAbove && acc.status !== "CLOSED" && (
                         <div style={{ display: "inline-flex", gap: "8px" }}>
-                          {/* Daily cap Limit adjust */}
-                          <button 
-                            onClick={() => { setSelectedAcc(acc); setLimitAmount(acc.dailyLimit ? acc.dailyLimit.toString() : ""); setLimitModalOpen(true); }}
+                          <button
+                            onClick={() => {
+                              setSelectedAcc(acc);
+                              setLimitAmount(acc.dailyLimit !== null ? acc.dailyLimit.toString() : "");
+                              setLimitModalOpen(true);
+                            }}
                             className="btn btn-secondary"
                             style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px" }}
                             title="Adjust Daily Cap Limit"
@@ -235,9 +277,8 @@ export default function AdminAccountsControlPage() {
                             <Edit size={14} />
                           </button>
 
-                          {/* Fund seeds (Admin+) */}
                           {isAdminOrAbove && (
-                            <button 
+                            <button
                               onClick={() => { setSelectedAcc(acc); setFundModalOpen(true); }}
                               className="btn btn-secondary"
                               style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--accent-emerald)" }}
@@ -247,9 +288,8 @@ export default function AdminAccountsControlPage() {
                             </button>
                           )}
 
-                          {/* Freeze toggles */}
                           {acc.status === "ACTIVE" ? (
-                            <button 
+                            <button
                               onClick={() => { setSelectedAcc(acc); setFreezeModalOpen(true); }}
                               className="btn btn-secondary"
                               style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--error)" }}
@@ -258,8 +298,8 @@ export default function AdminAccountsControlPage() {
                               <Snowflake size={14} />
                             </button>
                           ) : (
-                            <button 
-                              onClick={() => handleUnfreeze(acc._id)}
+                            <button
+                              onClick={() => void handleUnfreeze(acc._id)}
                               className="btn btn-secondary"
                               style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--accent-emerald)" }}
                               title="Unfreeze Ledger"
@@ -267,6 +307,18 @@ export default function AdminAccountsControlPage() {
                               <Flame size={14} />
                             </button>
                           )}
+
+                          <button
+                            onClick={() => {
+                              setSelectedAcc(acc);
+                              setCloseModalOpen(true);
+                            }}
+                            className="btn btn-secondary"
+                            style={{ padding: "6px 10px", fontSize: "12px", borderRadius: "6px", color: "var(--error)" }}
+                            title="Close Ledger Permanently"
+                          >
+                            <XCircle size={14} />
+                          </button>
                         </div>
                       )}
                     </td>
@@ -278,23 +330,22 @@ export default function AdminAccountsControlPage() {
         </div>
       </div>
 
-      {/* Pagination */}
       {!loading && totalPages > 1 && (
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Pagination 
-            page={page} 
-            totalPages={totalPages} 
+          <Pagination
+            page={page}
+            totalPages={totalPages}
             totalItems={totalAccounts}
             limit={10}
-            onPageChange={setPage} 
+            onPageChange={(newPage) => { setLoading(true); setPage(newPage); }}
           />
         </div>
       )}
 
       {/* Freeze Account Reason Modal */}
       {freezeModalOpen && (
-        <Modal 
-          isOpen={freezeModalOpen} 
+        <Modal
+          isOpen={freezeModalOpen}
           onClose={() => !submittingFreeze && setFreezeModalOpen(false)}
           title="Freeze Account Ledger"
         >
@@ -305,8 +356,8 @@ export default function AdminAccountsControlPage() {
 
             <div className="form-group">
               <label className="form-label">Reason for freezing</label>
-              <textarea 
-                value={freezeReason} 
+              <textarea
+                value={freezeReason}
                 onChange={(e) => setFreezeReason(e.target.value)}
                 placeholder="e.g. AML compliance review, suspected account takeover"
                 required
@@ -317,16 +368,16 @@ export default function AdminAccountsControlPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setFreezeModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setFreezeModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submittingFreeze}
               >
                 Cancel
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-danger"
                 disabled={submittingFreeze}
               >
@@ -339,10 +390,10 @@ export default function AdminAccountsControlPage() {
 
       {/* Adjust Daily caps Modal */}
       {limitModalOpen && (
-        <Modal 
-          isOpen={limitModalOpen} 
+        <Modal
+          isOpen={limitModalOpen}
           onClose={() => !submittingLimit && setLimitModalOpen(false)}
-          title="Adjust Daily cap Limit"
+          title="Adjust Daily Cap Limit"
         >
           <form onSubmit={handleSetLimitSubmit}>
             <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "20px" }}>
@@ -351,10 +402,11 @@ export default function AdminAccountsControlPage() {
 
             <div className="form-group">
               <label className="form-label">Daily Transfer Limit (INR)</label>
-              <input 
-                type="number" 
+              <input
+                type="number"
                 step="1"
-                value={limitAmount} 
+                min={0}
+                value={limitAmount}
                 onChange={(e) => setLimitAmount(e.target.value)}
                 placeholder="e.g. 50000 (Empty for System default)"
                 className="form-input"
@@ -363,16 +415,16 @@ export default function AdminAccountsControlPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setLimitModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setLimitModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submittingLimit}
               >
                 Cancel
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-primary"
                 disabled={submittingLimit}
               >
@@ -385,8 +437,8 @@ export default function AdminAccountsControlPage() {
 
       {/* Fund seed Modal */}
       {fundModalOpen && (
-        <Modal 
-          isOpen={fundModalOpen} 
+        <Modal
+          isOpen={fundModalOpen}
           onClose={() => !submittingFund && setFundModalOpen(false)}
           title="Credit Ledger Account"
         >
@@ -397,11 +449,11 @@ export default function AdminAccountsControlPage() {
 
             <div className="form-group">
               <label className="form-label">Funding Amount (INR)</label>
-              <input 
-                type="number" 
+              <input
+                type="number"
                 step="0.01"
                 min="0.01"
-                value={fundAmount} 
+                value={fundAmount}
                 onChange={(e) => setFundAmount(e.target.value)}
                 placeholder="₹ 0.00"
                 required
@@ -411,16 +463,16 @@ export default function AdminAccountsControlPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setFundModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setFundModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submittingFund}
               >
                 Cancel
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-primary"
                 style={{ background: "var(--accent-emerald)" }}
                 disabled={submittingFund}
@@ -430,6 +482,24 @@ export default function AdminAccountsControlPage() {
             </div>
           </form>
         </Modal>
+      )}
+
+      {selectedAcc && (
+        <ConfirmModal
+          isOpen={closeModalOpen}
+          onClose={() => {
+            if (!submittingClose) {
+              setCloseModalOpen(false);
+              setSelectedAcc(null);
+            }
+          }}
+          onConfirm={() => void handleConfirmClose()}
+          title="Close Ledger Account"
+          message={`Permanently close ${selectedAcc.nickname || "General Ledger"} (${selectedAcc._id})? This action cannot be undone.`}
+          confirmText="Close Account"
+          danger
+          loading={submittingClose}
+        />
       )}
     </div>
   );

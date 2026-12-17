@@ -1,4 +1,6 @@
-import { apiFetch } from "./client";
+import { apiFetch, buildQueryString } from "./client";
+
+export type NotificationMetadata = Record<string, string | number | boolean | null | undefined>;
 
 export interface NotificationItem {
   _id: string;
@@ -7,7 +9,7 @@ export interface NotificationItem {
   title: string;
   body: string;
   read: boolean;
-  metadata?: any;
+  metadata?: NotificationMetadata;
   createdAt: string;
 }
 
@@ -18,10 +20,11 @@ export const getNotifications = (
   unreadCount: number;
   pagination: { page: number; limit: number; total: number; pages: number };
 }> => {
-  const query = new URLSearchParams(params as any).toString();
-  return apiFetch(`/api/v1/notifications?${query}`);
+  const query = buildQueryString(params);
+  return apiFetch(`/api/v1/notifications${query ? `?${query}` : ""}`);
 };
 
-export const markAllNotificationsRead = () => apiFetch("/api/v1/notifications/read", { method: "PATCH" });
+export const markAllNotificationsRead = () => apiFetch<{ message: string }>("/api/v1/notifications/read", { method: "PATCH" });
 
-export const markNotificationRead = (id: string) => apiFetch(`/api/v1/notifications/${id}/read`, { method: "PATCH" });
+export const markNotificationRead = (id: string) =>
+  apiFetch<{ message: string; notification: NotificationItem }>(`/api/v1/notifications/${id}/read`, { method: "PATCH" });

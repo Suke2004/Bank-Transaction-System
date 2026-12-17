@@ -3,20 +3,20 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { getTransactionDetail, Transaction } from "@/lib/api/transactions";
+import { getErrorMessage } from "@/lib/api/client";
 import { formatRupees } from "@/lib/utils/currency";
 import { formatIST } from "@/lib/utils/date";
 import { showToast } from "@/lib/utils/toast";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Badge } from "@/components/ui/Badge";
-import { 
-  ArrowLeft, 
-  Printer, 
-  Copy, 
-  ExternalLink, 
-  ShieldAlert, 
+import {
+  ArrowLeft,
+  Printer,
+  Copy,
+  ShieldAlert,
   CheckCircle,
   HelpCircle,
-  Clock
+  Clock,
 } from "lucide-react";
 
 export default function TransactionDetailPage() {
@@ -28,19 +28,20 @@ export default function TransactionDetailPage() {
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    const loadDetail = async () => {
+    let active = true;
+    (async () => {
       try {
-        setLoading(true);
         const res = await getTransactionDetail(id);
-        setTransaction(res.transaction);
-      } catch (err: any) {
-        showToast(err.message || "Failed to load transaction details", "error");
+        if (active) setTransaction(res.transaction);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load transaction details"), "error");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
+    })();
+    return () => {
+      active = false;
     };
-
-    loadDetail();
   }, [id]);
 
   const handleCopyId = () => {

@@ -6,6 +6,7 @@ import styles from "../../../components/layout/AuthLayout.module.css";
 import { Wallet, ShieldAlert } from "lucide-react";
 import { PinInput } from "../../../components/ui/PinInput";
 import { setupPin } from "../../../lib/api/auth";
+import { getErrorMessage } from "../../../lib/api/client";
 import { useAuth } from "../../../lib/context/AuthContext";
 import { showToast } from "../../../lib/utils/toast";
 
@@ -38,11 +39,11 @@ export default function SetupPinPage() {
         await setupPin(pin);
         
         showToast("Transaction PIN configured successfully!", "success");
-        await refreshUser(); // refresh Auth context to know hasPinSetup is true
+        await refreshUser();
         router.push("/dashboard");
-      } catch (err: any) {
+      } catch (err: unknown) {
         setError(true);
-        showToast(err.message || "Failed to setup PIN", "error");
+        showToast(getErrorMessage(err, "Failed to setup PIN"), "error");
         setStage(1);
         setFirstPin("");
       } finally {
@@ -88,6 +89,7 @@ export default function SetupPinPage() {
 
           <div style={{ margin: "20px 0" }}>
             <PinInput
+              key={stage}
               onComplete={handlePinComplete}
               isError={error}
             />

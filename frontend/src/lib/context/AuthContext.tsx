@@ -31,7 +31,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setHasPinSetup(false);
       }
-    } catch (err) {
+    } catch {
       setUser(null);
       setHasPinSetup(false);
     } finally {
@@ -48,7 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = useCallback(async () => {
     try {
       await logoutUser();
-    } catch (err) {
+    } catch {
       // Even if API fails, clear client state
     } finally {
       setUser(null);
@@ -59,8 +59,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Check auth session on mount
   useEffect(() => {
-    refreshUser();
-  }, [refreshUser]);
+    let active = true;
+    (async () => {
+      try {
+        const data = await getMe();
+        if (!active) return;
+        if (data && data.user) {
+          setUser(data.user);
+          setHasPinSetup(data.hasPinSetup);
+        } else {
+          setUser(null);
+          setHasPinSetup(false);
+        }
+      } catch {
+        if (!active) return;
+        setUser(null);
+        setHasPinSetup(false);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Listener for token expiration events (from client.ts interceptor)
   useEffect(() => {

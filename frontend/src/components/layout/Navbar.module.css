@@ -318,6 +318,100 @@
   font-weight: 600;
 }
 
+.brandGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mobileToggle {
+  display: none;
+  color: var(--text-secondary);
+  padding: 6px;
+  border-radius: 6px;
+}
+
+.mobileToggle:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+
+.mobileDrawer {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 24px 16px;
+  border-top: 1px solid var(--border);
+  background: rgba(6, 15, 30, 0.96);
+}
+
+.mobileLink {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.activeMobileLink {
+  color: var(--text-primary);
+  background-color: rgba(30, 111, 234, 0.12);
+}
+
+@media (max-width: 900px) {
+  .menuList {
+    display: none;
+  }
+  .mobileToggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mobileDrawer {
+    display: flex;
+  }
+  .username {
+    display: none;
+  }
+}
+
+.cmdButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.cmdButton:hover {
+  border-color: rgba(59, 130, 246, 0.4);
+  color: var(--text-primary);
+}
+
+.cmdKbd {
+  font-family: var(--font-mono), monospace;
+  font-size: 10px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@media (max-width: 1080px) {
+  .cmdLabel,
+  .cmdKbd {
+    display: none;
+  }
+}
+
 .logoutBtn:hover {
   background-color: rgba(255, 77, 106, 0.05);
   color: var(--error);

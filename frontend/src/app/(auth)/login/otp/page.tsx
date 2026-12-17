@@ -6,14 +6,15 @@ import styles from "@/components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { verifyLoginOtp, resendOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { useAuth } from "@/lib/context/AuthContext";
 import { showToast } from "@/lib/utils/toast";
 
 function LoginOtpContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login } = useAuth();
-  
+  const { refreshUser } = useAuth();
+
   const userId = searchParams.get("userId");
   const [error, setError] = useState<boolean>(false);
   const [verifying, setVerifying] = useState<boolean>(false);
@@ -30,23 +31,15 @@ function LoginOtpContent() {
     try {
       setVerifying(true);
       setError(false);
-      
-      const res = await verifyLoginOtp({ userId, otp });
+
+      await verifyLoginOtp({ userId, otp });
+      await refreshUser();
       showToast("Security check passed!", "success");
 
-      // Verify if user needs PIN setup
-      // We'll fetch /me after login to know
-      // For now we set auth user and then refresh/check
-      login(res.user, true); // optimistically login
-
-      // We wait for router or check redirect
-      // Wait, let's redirect them to dashboard
-      // The dashboard layout will check if they have a PIN, and redirect to setup-pin if not!
-      // This is extremely clean and central!
       router.push("/dashboard");
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(true);
-      showToast(err.message || "Invalid OTP code", "error");
+      showToast(getErrorMessage(err, "Invalid OTP code"), "error");
     } finally {
       setVerifying(false);
     }
@@ -57,8 +50,8 @@ function LoginOtpContent() {
     try {
       await resendOtp({ userId, purpose: "LOGIN" });
       showToast("MFA verification code resent", "success");
-    } catch (err: any) {
-      showToast(err.message || "Failed to resend code", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to resend code"), "error");
     }
   };
 

@@ -14,17 +14,7 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
   const [otp, setOtp] = useState<string[]>(new Array(6).fill(""));
   const [cooldown, setCooldown] = useState<number>(60);
   const [resending, setResending] = useState<boolean>(false);
-  const [shouldShake, setShouldShake] = useState<boolean>(false);
   const inputRefs = useRef<HTMLInputElement[]>([]);
-
-  // Trigger shake on error
-  useEffect(() => {
-    if (isError) {
-      setShouldShake(true);
-      const timer = setTimeout(() => setShouldShake(false), 500);
-      return () => clearTimeout(timer);
-    }
-  }, [isError]);
 
   // Resend countdown timer
   useEffect(() => {
@@ -36,18 +26,16 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
 
   const handleChange = (element: HTMLInputElement, index: number) => {
     const val = element.value;
-    if (isNaN(Number(val))) return; // only allow numbers
+    if (isNaN(Number(val))) return;
 
     const newOtp = [...otp];
-    newOtp[index] = val.substring(val.length - 1); // take only last character if typed fast
+    newOtp[index] = val.substring(val.length - 1);
     setOtp(newOtp);
 
-    // Auto-advance
     if (val !== "" && index < 5) {
-      inputRefs.current[index + 1].focus();
+      inputRefs.current[index + 1]?.focus();
     }
 
-    // Check if complete
     const combinedOtp = newOtp.join("");
     if (combinedOtp.length === 6) {
       onComplete(combinedOtp);
@@ -58,19 +46,19 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
     if (e.key === "Backspace") {
       e.preventDefault();
       const newOtp = [...otp];
-      
+
       if (otp[index] !== "") {
         newOtp[index] = "";
       } else if (index > 0) {
         newOtp[index - 1] = "";
-        inputRefs.current[index - 1].focus();
+        inputRefs.current[index - 1]?.focus();
       }
-      
+
       setOtp(newOtp);
     } else if (e.key === "ArrowLeft" && index > 0) {
-      inputRefs.current[index - 1].focus();
+      inputRefs.current[index - 1]?.focus();
     } else if (e.key === "ArrowRight" && index < 5) {
-      inputRefs.current[index + 1].focus();
+      inputRefs.current[index + 1]?.focus();
     }
   };
 
@@ -82,7 +70,7 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
     const pasteArray = pasteData.split("");
     setOtp(pasteArray);
     onComplete(pasteData);
-    inputRefs.current[5].focus();
+    inputRefs.current[5]?.focus();
   };
 
   const handleResendClick = async () => {
@@ -100,7 +88,7 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
 
   return (
     <div className={styles.otpContainer}>
-      <div className={`${styles.inputRow} ${shouldShake ? styles.shake : ""}`}>
+      <div className={`${styles.inputRow} ${isError ? styles.shake : ""}`}>
         {otp.map((data, index) => (
           <input
             key={index}
@@ -129,6 +117,7 @@ export const OtpInput: React.FC<OtpInputProps> = ({ onComplete, onResend, isErro
           </span>
         ) : (
           <button
+            type="button"
             onClick={handleResendClick}
             disabled={resending}
             className={styles.resendButton}

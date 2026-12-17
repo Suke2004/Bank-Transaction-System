@@ -2,28 +2,24 @@
 
 import React, { useEffect, useState } from "react";
 import { adminGetSystemHealth, SystemHealth } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { Activity, Server, Cpu, HardDrive, Database, RefreshCw, Clock } from "lucide-react";
+import { Activity, Server, Cpu, Database, RefreshCw, Clock } from "lucide-react";
 
 export default function AdminHealthPage() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  const fetchHealth = async (showLoading = true) => {
+  const fetchHealth = async () => {
     try {
-      if (showLoading) setLoading(true);
-      else setRefreshing(true);
+      setRefreshing(true);
       const res = await adminGetSystemHealth();
-      // Wait, let's see if the api returns { status, ... } directly or wraps it
-      // Based on controller: res.status(200).json({ status, ... })
-      // And in admin.ts: export const adminGetSystemHealth = (): Promise<{ health: SystemHealth }> => ...
-      // Let's support both nested and flat responses to be safe
-      const data = (res as any).health ? (res as any).health : res;
-      setHealth(data);
-    } catch (err: any) {
-      showToast(err.message || "Failed to fetch system health status", "error");
+      const wrapped = res as unknown as { health?: SystemHealth };
+      setHealth(wrapped.health ? wrapped.health : res);
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to fetch system health status"), "error");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -31,7 +27,22 @@ export default function AdminHealthPage() {
   };
 
   useEffect(() => {
-    fetchHealth();
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetSystemHealth();
+        if (!active) return;
+        const wrapped = res as unknown as { health?: SystemHealth };
+        setHealth(wrapped.health ? wrapped.health : res);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to fetch system health status"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const formatBytes = (bytes: number) => {
@@ -73,14 +84,13 @@ export default function AdminHealthPage() {
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
         <div>
           <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>System Diagnostics</h1>
           <p style={{ color: "var(--text-secondary)" }}>Real-time infrastructure health, memory usage, and host specifications.</p>
         </div>
         <button
-          onClick={() => fetchHealth(false)}
+          onClick={() => void fetchHealth()}
           disabled={refreshing}
           className="btn btn-secondary"
           style={{ padding: "10px 16px", fontSize: "14px", height: "fit-content" }}
@@ -90,15 +100,13 @@ export default function AdminHealthPage() {
         </button>
       </div>
 
-      {/* Quick Status Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "24px" }}>
-        {/* Core Status */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "24px" }}>
         <div className="glass-card" style={{ display: "flex", alignItems: "center", gap: "20px" }}>
           <div style={{
             background: isHealthy ? "rgba(2, 184, 117, 0.1)" : "rgba(255, 59, 92, 0.1)",
             color: isHealthy ? "var(--accent-emerald)" : "var(--error)",
             padding: "16px",
-            borderRadius: "12px"
+            borderRadius: "12px",
           }}>
             <Activity size={28} />
           </div>
@@ -110,13 +118,12 @@ export default function AdminHealthPage() {
           </div>
         </div>
 
-        {/* Database Status */}
         <div className="glass-card" style={{ display: "flex", alignItems: "center", gap: "20px" }}>
           <div style={{
             background: health?.db?.status === "connected" ? "rgba(2, 184, 117, 0.1)" : "rgba(255, 59, 92, 0.1)",
             color: health?.db?.status === "connected" ? "var(--accent-emerald)" : "var(--error)",
             padding: "16px",
-            borderRadius: "12px"
+            borderRadius: "12px",
           }}>
             <Database size={28} />
           </div>
@@ -128,13 +135,12 @@ export default function AdminHealthPage() {
           </div>
         </div>
 
-        {/* System Uptime */}
         <div className="glass-card" style={{ display: "flex", alignItems: "center", gap: "20px" }}>
           <div style={{
             background: "rgba(44, 107, 230, 0.1)",
             color: "var(--accent-blue)",
             padding: "16px",
-            borderRadius: "12px"
+            borderRadius: "12px",
           }}>
             <Clock size={28} />
           </div>
@@ -147,9 +153,7 @@ export default function AdminHealthPage() {
         </div>
       </div>
 
-      {/* System Resource Metrics */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "24px" }}>
-        {/* Host Specs */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "24px" }}>
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", borderBottom: "1px solid var(--border)", paddingBottom: "12px" }}>
             <Server size={20} style={{ color: "var(--accent-blue)" }} />
@@ -171,14 +175,12 @@ export default function AdminHealthPage() {
           </div>
         </div>
 
-        {/* Resource Allocation */}
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", borderBottom: "1px solid var(--border)", paddingBottom: "12px" }}>
             <Cpu size={20} style={{ color: "var(--accent-blue)" }} />
             <h3 style={{ fontSize: "18px", fontWeight: 700 }}>Resource Utilization</h3>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            {/* Memory Usage */}
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px", fontSize: "14px" }}>
                 <span style={{ color: "var(--text-secondary)" }}>RAM Allocation</span>
@@ -190,16 +192,15 @@ export default function AdminHealthPage() {
                 <div style={{
                   height: "100%",
                   background: "var(--accent-blue)",
-                  width: health ? `${((health.system.totalMemory - health.system.freeMemory) / health.system.totalMemory) * 100}%` : "0%"
+                  width: health ? `${((health.system.totalMemory - health.system.freeMemory) / health.system.totalMemory) * 100}%` : "0%",
                 }} />
               </div>
             </div>
 
-            {/* CPU Load averages */}
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ color: "var(--text-secondary)" }}>CPU Load Averages (1/5/15m)</span>
               <span style={{ fontWeight: 600, fontFamily: "var(--font-mono)" }}>
-                {health?.system?.cpuLoad ? health.system.cpuLoad.map(v => v.toFixed(2)).join(" / ") : "N/A"}
+                {health?.system?.cpuLoad ? health.system.cpuLoad.map((v) => v.toFixed(2)).join(" / ") : "N/A"}
               </span>
             </div>
           </div>

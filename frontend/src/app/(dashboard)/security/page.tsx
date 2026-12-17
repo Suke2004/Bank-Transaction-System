@@ -1,28 +1,28 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { 
-  changePassword, 
-  changePin, 
-  sendPinChangeOtp, 
-  resendOtp,
-  getSessions, 
-  revokeSession, 
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  changePassword,
+  changePin,
+  sendPinChangeOtp,
+  sendAuthOtp,
+  getSessions,
+  revokeSession,
   revokeAllSessions,
-  Session 
+  Session,
 } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 import { formatIST } from "@/lib/utils/date";
 import { Modal } from "@/components/ui/Modal";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { Skeleton } from "@/components/ui/Skeleton";
-import { 
-  Lock, 
-  ShieldCheck, 
-  Smartphone, 
-  Globe, 
+import {
+  Lock,
+  ShieldCheck,
+  Smartphone,
+  Globe,
   LogOut,
-  AlertTriangle 
 } from "lucide-react";
 
 export default function SecurityDashboardPage() {
@@ -34,6 +34,7 @@ export default function SecurityDashboardPage() {
   const [newPassword, setNewPassword] = useState<string>("");
   const [confirmPassword, setConfirmPassword] = useState<string>("");
   const [passwordOtpModalOpen, setPasswordOtpModalOpen] = useState<boolean>(false);
+  const [passwordOtpError, setPasswordOtpError] = useState<boolean>(false);
   const [submittingPassword, setSubmittingPassword] = useState<boolean>(false);
 
   // PIN rotation state
@@ -41,22 +42,35 @@ export default function SecurityDashboardPage() {
   const [newPin, setNewPin] = useState<string>("");
   const [confirmPin, setConfirmPin] = useState<string>("");
   const [pinOtpModalOpen, setPinOtpModalOpen] = useState<boolean>(false);
+  const [pinOtpError, setPinOtpError] = useState<boolean>(false);
   const [submittingPin, setSubmittingPin] = useState<boolean>(false);
 
-  const fetchActiveSessions = async () => {
+  const fetchActiveSessions = useCallback(async () => {
     try {
-      setLoadingSessions(true);
       const res = await getSessions();
       setSessions(res.sessions || []);
-    } catch (err: any) {
-      showToast(err.message || "Failed to retrieve active sessions", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to retrieve active sessions"), "error");
     } finally {
       setLoadingSessions(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchActiveSessions();
+    let active = true;
+    (async () => {
+      try {
+        const res = await getSessions();
+        if (active) setSessions(res.sessions || []);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to retrieve active sessions"), "error");
+      } finally {
+        if (active) setLoadingSessions(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -65,18 +79,19 @@ export default function SecurityDashboardPage() {
       showToast("New passwords do not match", "warning");
       return;
     }
-    if (newPassword.length < 8) {
-      showToast("Password must be at least 8 characters long", "warning");
+    if (newPassword.length < 8 || !/\d/.test(newPassword)) {
+      showToast("Password must be at least 8 characters and contain a number", "warning");
       return;
     }
 
     try {
       setSubmittingPassword(true);
-      await resendOtp({ purpose: "CHANGE_PASSWORD" });
+      setPasswordOtpError(false);
+      await sendAuthOtp("CHANGE_PASSWORD");
       showToast("OTP sent to your email to verify password change", "success");
       setPasswordOtpModalOpen(true);
-    } catch (err: any) {
-      showToast(err.message || "Failed to send verification OTP", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to send verification OTP"), "error");
     } finally {
       setSubmittingPassword(false);
     }
@@ -85,15 +100,16 @@ export default function SecurityDashboardPage() {
   const handleVerifyPasswordChange = async (otp: string) => {
     try {
       setSubmittingPassword(true);
+      setPasswordOtpError(false);
       await changePassword({ currentPassword, newPassword, otp });
       showToast("Password changed successfully", "success");
       setPasswordOtpModalOpen(false);
-      // Clear password fields
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
-    } catch (err: any) {
-      showToast(err.message || "Incorrect verification OTP", "error");
+    } catch (err: unknown) {
+      setPasswordOtpError(true);
+      showToast(getErrorMessage(err, "Incorrect verification OTP"), "error");
     } finally {
       setSubmittingPassword(false);
     }
@@ -112,11 +128,12 @@ export default function SecurityDashboardPage() {
 
     try {
       setSubmittingPin(true);
+      setPinOtpError(false);
       await sendPinChangeOtp();
       showToast("OTP sent to your email to verify PIN change", "success");
       setPinOtpModalOpen(true);
-    } catch (err: any) {
-      showToast(err.message || "Failed to send PIN change OTP", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to send PIN change OTP"), "error");
     } finally {
       setSubmittingPin(false);
     }
@@ -125,15 +142,16 @@ export default function SecurityDashboardPage() {
   const handleVerifyPinChange = async (otp: string) => {
     try {
       setSubmittingPin(true);
+      setPinOtpError(false);
       await changePin({ currentPin, newPin, otp });
       showToast("Transaction PIN updated successfully", "success");
       setPinOtpModalOpen(false);
-      // Clear PIN fields
       setCurrentPin("");
       setNewPin("");
       setConfirmPin("");
-    } catch (err: any) {
-      showToast(err.message || "Verification failed. Check OTP.", "error");
+    } catch (err: unknown) {
+      setPinOtpError(true);
+      showToast(getErrorMessage(err, "Verification failed. Check OTP."), "error");
     } finally {
       setSubmittingPin(false);
     }
@@ -143,9 +161,9 @@ export default function SecurityDashboardPage() {
     try {
       await revokeSession(sessionId);
       showToast("Device session revoked", "success");
-      fetchActiveSessions();
-    } catch (err: any) {
-      showToast(err.message || "Could not terminate session", "error");
+      void fetchActiveSessions();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Could not terminate session"), "error");
     }
   };
 
@@ -154,24 +172,22 @@ export default function SecurityDashboardPage() {
       try {
         await revokeAllSessions();
         showToast("All other sessions closed", "success");
-        fetchActiveSessions();
-      } catch (err: any) {
-        showToast(err.message || "Failed to close sessions", "error");
+        void fetchActiveSessions();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "Failed to close sessions"), "error");
       }
     }
   };
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
-      {/* Header */}
       <div>
         <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>Security Center</h1>
         <p style={{ color: "var(--text-secondary)" }}>Manage logins, transaction PIN credentials, and monitor active user sessions.</p>
       </div>
 
       {/* Forms Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "24px" }}>
-        {/* Rotate Password Card */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "24px" }}>
         <div className="glass-card">
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
             <Lock size={18} style={{ color: "var(--accent-blue)" }} />
@@ -181,8 +197,8 @@ export default function SecurityDashboardPage() {
           <form onSubmit={handlePasswordSubmit} className="form">
             <div className="form-group">
               <label className="form-label">Current Password</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="••••••••"
@@ -190,11 +206,11 @@ export default function SecurityDashboardPage() {
                 className="form-input"
               />
             </div>
-            
+
             <div className="form-group" style={{ marginTop: "12px" }}>
               <label className="form-label">New Password</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Minimum 8 characters"
@@ -205,8 +221,8 @@ export default function SecurityDashboardPage() {
 
             <div className="form-group" style={{ marginTop: "12px" }}>
               <label className="form-label">Confirm New Password</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Confirm new password"
@@ -221,7 +237,6 @@ export default function SecurityDashboardPage() {
           </form>
         </div>
 
-        {/* Change Transaction PIN Card */}
         <div className="glass-card">
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
             <ShieldCheck size={18} style={{ color: "var(--accent-emerald)" }} />
@@ -231,8 +246,8 @@ export default function SecurityDashboardPage() {
           <form onSubmit={handlePinSubmit} className="form">
             <div className="form-group">
               <label className="form-label">Current 6-Digit PIN</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={currentPin}
                 onChange={(e) => setCurrentPin(e.target.value)}
                 placeholder="••••••"
@@ -245,8 +260,8 @@ export default function SecurityDashboardPage() {
 
             <div className="form-group" style={{ marginTop: "12px" }}>
               <label className="form-label">New 6-Digit PIN</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={newPin}
                 onChange={(e) => setNewPin(e.target.value)}
                 placeholder="••••••"
@@ -259,8 +274,8 @@ export default function SecurityDashboardPage() {
 
             <div className="form-group" style={{ marginTop: "12px" }}>
               <label className="form-label">Confirm New PIN</label>
-              <input 
-                type="password" 
+              <input
+                type="password"
                 value={confirmPin}
                 onChange={(e) => setConfirmPin(e.target.value)}
                 placeholder="••••••"
@@ -285,8 +300,8 @@ export default function SecurityDashboardPage() {
             <Smartphone size={20} style={{ color: "var(--accent-blue)" }} />
             <h3 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Active Device Sessions</h3>
           </div>
-          
-          <button onClick={handleRevokeAllSessions} className="btn btn-secondary btn-danger" style={{ fontSize: "13px", padding: "8px 16px" }}>
+
+          <button onClick={handleRevokeAllSessions} className="btn btn-danger" style={{ fontSize: "13px", padding: "8px 16px" }}>
             <LogOut size={14} />
             <span>Terminate Other Sessions</span>
           </button>
@@ -334,8 +349,8 @@ export default function SecurityDashboardPage() {
                       {formatIST(sess.lastUsedAt)}
                     </td>
                     <td style={{ padding: "14px 16px", textAlign: "right" }}>
-                      <button 
-                        onClick={() => handleRevokeSession(sess._id)} 
+                      <button
+                        onClick={() => handleRevokeSession(sess._id)}
                         style={{ color: "var(--error)", background: "none", border: "none", cursor: "pointer", fontSize: "13px", fontWeight: 500 }}
                       >
                         Terminate
@@ -351,49 +366,57 @@ export default function SecurityDashboardPage() {
 
       {/* Password change OTP Verification Modal */}
       <Modal isOpen={passwordOtpModalOpen} onClose={() => !submittingPassword && setPasswordOtpModalOpen(false)} title="Confirm Password Rotation">
-          <div>
-            <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
-              A 6-digit OTP verification code has been dispatched to your email address to validate your password update.
-            </p>
+        <div>
+          <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
+            A 6-digit OTP verification code has been dispatched to your email address to validate your password update.
+          </p>
 
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
-              <OtpInput onComplete={handleVerifyPasswordChange} onResend={async () => { await resendOtp({ purpose: "CHANGE_PASSWORD" }); }} />
-            </div>
-
-            <button 
-              type="button" 
-              onClick={() => setPasswordOtpModalOpen(false)} 
-              className="btn btn-secondary"
-              disabled={submittingPassword}
-              style={{ width: "100%" }}
-            >
-              Cancel
-            </button>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
+            <OtpInput
+              onComplete={handleVerifyPasswordChange}
+              onResend={async () => { await sendAuthOtp("CHANGE_PASSWORD"); }}
+              isError={passwordOtpError}
+            />
           </div>
-        </Modal>
+
+          <button
+            type="button"
+            onClick={() => setPasswordOtpModalOpen(false)}
+            className="btn btn-secondary"
+            disabled={submittingPassword}
+            style={{ width: "100%" }}
+          >
+            Cancel
+          </button>
+        </div>
+      </Modal>
 
       {/* PIN change OTP Verification Modal */}
       <Modal isOpen={pinOtpModalOpen} onClose={() => !submittingPin && setPinOtpModalOpen(false)} title="Confirm PIN Rotation">
-          <div>
-            <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
-              A 6-digit OTP verification code has been dispatched to your email address to validate your transaction PIN update.
-            </p>
+        <div>
+          <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
+            A 6-digit OTP verification code has been dispatched to your email address to validate your transaction PIN update.
+          </p>
 
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
-              <OtpInput onComplete={handleVerifyPinChange} onResend={async () => { await sendPinChangeOtp(); }} />
-            </div>
-
-            <button 
-              type="button" 
-              onClick={() => setPinOtpModalOpen(false)} 
-              className="btn btn-secondary"
-              disabled={submittingPin}
-              style={{ width: "100%" }}
-            >
-              Cancel
-            </button>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
+            <OtpInput
+              onComplete={handleVerifyPinChange}
+              onResend={async () => { await sendPinChangeOtp(); }}
+              isError={pinOtpError}
+            />
           </div>
-        </Modal>
+
+          <button
+            type="button"
+            onClick={() => setPinOtpModalOpen(false)}
+            className="btn btn-secondary"
+            disabled={submittingPin}
+            style={{ width: "100%" }}
+          >
+            Cancel
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

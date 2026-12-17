@@ -1,44 +1,54 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { 
-  adminGetUserDetail, 
-  adminSuspendUser, 
-  adminUnsuspendUser, 
-  adminChangeUserRole 
+import {
+  adminGetUserDetail,
+  adminSuspendUser,
+  adminUnsuspendUser,
+  adminChangeUserRole,
+  AuditLog,
 } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
 import { useAuth } from "@/lib/context/AuthContext";
 import { Account } from "@/lib/api/accounts";
-import { Session } from "@/lib/api/auth";
+import { Session, User as AuthUser } from "@/lib/api/auth";
 import { formatRupees } from "@/lib/utils/currency";
 import { formatIST } from "@/lib/utils/date";
 import { showToast } from "@/lib/utils/toast";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
-import { 
-  ArrowLeft, 
-  User, 
-  ShieldAlert, 
-  Activity, 
-  Smartphone, 
-  Slash,
+import {
+  ArrowLeft,
+  User,
+  ShieldAlert,
+  Smartphone,
   Lock,
   Unlock,
   KeyRound,
-  History
+  History,
 } from "lucide-react";
+
+type TargetUser = AuthUser & {
+  isActive: boolean;
+  suspendedAt: string | null;
+  suspendReason: string;
+  loginAttempts: number;
+  lockedUntil: string | null;
+  createdAt: string;
+};
 
 export default function AdminUserDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
-  const { user: currentUser } = useAuth(); // Logged-in admin user
+  const { user: currentUser } = useAuth();
 
-  const [targetUser, setTargetUser] = useState<any>(null);
+  const [targetUser, setTargetUser] = useState<TargetUser | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   // Suspension state
@@ -50,23 +60,41 @@ export default function AdminUserDetailPage() {
   const [selectedRole, setSelectedRole] = useState<string>("");
   const [submittingRole, setSubmittingRole] = useState<boolean>(false);
 
-  const fetchUserDetails = async () => {
+  const fetchUserDetails = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await adminGetUserDetail(id);
       setTargetUser(res.user);
       setAccounts(res.accounts || []);
       setSessions(res.sessions || []);
+      setAuditLogs(res.auditLogs || []);
       setSelectedRole(res.user?.role || "customer");
-    } catch (err: any) {
-      showToast(err.message || "Failed to load user profile details", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to load user profile details"), "error");
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
-    fetchUserDetails();
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetUserDetail(id);
+        if (!active) return;
+        setTargetUser(res.user);
+        setAccounts(res.accounts || []);
+        setSessions(res.sessions || []);
+        setAuditLogs(res.auditLogs || []);
+        setSelectedRole(res.user?.role || "customer");
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load user profile details"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const handleSuspend = async (e: React.FormEvent) => {
@@ -82,9 +110,9 @@ export default function AdminUserDetailPage() {
       showToast("User suspended successfully", "success");
       setSuspendModalOpen(false);
       setSuspendReason("");
-      fetchUserDetails();
-    } catch (err: any) {
-      showToast(err.message || "Failed to suspend user", "error");
+      void fetchUserDetails();
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to suspend user"), "error");
     } finally {
       setSubmittingSuspend(false);
     }
@@ -95,9 +123,9 @@ export default function AdminUserDetailPage() {
       try {
         await adminUnsuspendUser(id);
         showToast("User unsuspended successfully", "success");
-        fetchUserDetails();
-      } catch (err: any) {
-        showToast(err.message || "Failed to unsuspend user", "error");
+        void fetchUserDetails();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "Failed to unsuspend user"), "error");
       }
     }
   };
@@ -113,9 +141,9 @@ export default function AdminUserDetailPage() {
         setSubmittingRole(true);
         await adminChangeUserRole(id, selectedRole);
         showToast("User role updated successfully", "success");
-        fetchUserDetails();
-      } catch (err: any) {
-        showToast(err.message || "Failed to update user role", "error");
+        void fetchUserDetails();
+      } catch (err: unknown) {
+        showToast(getErrorMessage(err, "Failed to update user role"), "error");
       } finally {
         setSubmittingRole(false);
       }
@@ -131,15 +159,15 @@ export default function AdminUserDetailPage() {
     );
   }
 
-  const isManagerOrAbove = currentUser && ["manager", "admin", "superAdmin"].includes(currentUser.role);
-  const isSuperAdmin = currentUser && currentUser.role === "superAdmin";
+  // Matches backend admin.routes.js: suspend/unsuspend requires admin+, role change requires superAdmin
+  const isAdminOrAbove = Boolean(currentUser && ["admin", "superAdmin"].includes(currentUser.role));
+  const isSuperAdmin = Boolean(currentUser && currentUser.role === "superAdmin");
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px", maxWidth: "900px", margin: "0 auto" }}>
-      {/* Back link */}
       <div>
-        <button 
-          onClick={() => router.push("/admin/users")} 
+        <button
+          onClick={() => router.push("/admin/users")}
           style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-secondary)", fontSize: "14px", fontWeight: 500, background: "none", border: "none", cursor: "pointer" }}
         >
           <ArrowLeft size={16} />
@@ -163,8 +191,7 @@ export default function AdminUserDetailPage() {
             </div>
           </div>
 
-          {/* Suspend/Unsuspend Buttons */}
-          {isManagerOrAbove && (
+          {isAdminOrAbove && (
             <div style={{ display: "flex", gap: "12px" }}>
               {targetUser.isActive ? (
                 <button onClick={() => setSuspendModalOpen(true)} className="btn btn-danger">
@@ -199,8 +226,7 @@ export default function AdminUserDetailPage() {
       )}
 
       {/* Grid: Left holds Accounts, Right holds Role Modification & Sessions */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr", gap: "24px" }}>
-        {/* Accounts List */}
+      <div className="responsive-split">
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Associated Ledgers</h2>
 
@@ -209,16 +235,17 @@ export default function AdminUserDetailPage() {
               <p style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>User holds zero accounts.</p>
             ) : (
               accounts.map((acc) => (
-                <div 
-                  key={acc._id} 
-                  style={{ 
-                    padding: "16px", 
-                    background: "rgba(10,22,40,0.5)", 
-                    border: "1px solid var(--border)", 
+                <div
+                  key={acc._id}
+                  style={{
+                    padding: "16px",
+                    background: "rgba(10,22,40,0.5)",
+                    border: "1px solid var(--border)",
                     borderRadius: "10px",
                     display: "flex",
                     justifyContent: "space-between",
-                    alignItems: "center"
+                    alignItems: "center",
+                    gap: "12px",
                   }}
                 >
                   <div>
@@ -240,18 +267,16 @@ export default function AdminUserDetailPage() {
           </div>
         </div>
 
-        {/* Right side controls */}
         <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-          {/* Role Change Control (Super Admin Only) */}
           {isSuperAdmin && targetUser && (
             <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <KeyRound size={18} style={{ color: "var(--accent-blue)" }} />
                 <h2 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Security Role Access</h2>
               </div>
-              
+
               <div style={{ display: "flex", gap: "12px" }}>
-                <select 
+                <select
                   value={selectedRole}
                   onChange={(e) => setSelectedRole(e.target.value)}
                   className="form-input"
@@ -264,8 +289,8 @@ export default function AdminUserDetailPage() {
                   <option value="superAdmin">Super Administrator</option>
                 </select>
 
-                <button 
-                  onClick={handleRoleChange} 
+                <button
+                  onClick={handleRoleChange}
                   className="btn btn-primary"
                   disabled={submittingRole}
                 >
@@ -275,7 +300,6 @@ export default function AdminUserDetailPage() {
             </div>
           )}
 
-          {/* Sessions List */}
           <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <Smartphone size={18} style={{ color: "var(--text-secondary)" }} />
@@ -287,14 +311,14 @@ export default function AdminUserDetailPage() {
                 <p style={{ color: "var(--text-secondary)", fontStyle: "italic", fontSize: "13px" }}>No active sessions.</p>
               ) : (
                 sessions.map((sess) => (
-                  <div 
-                    key={sess._id} 
-                    style={{ 
-                      padding: "12px", 
-                      background: "rgba(10,22,40,0.5)", 
-                      border: "1px solid var(--border)", 
+                  <div
+                    key={sess._id}
+                    style={{
+                      padding: "12px",
+                      background: "rgba(10,22,40,0.5)",
+                      border: "1px solid var(--border)",
                       borderRadius: "8px",
-                      fontSize: "13px"
+                      fontSize: "13px",
                     }}
                   >
                     <div style={{ fontWeight: 600 }}>{sess.deviceInfo || "Web Browser"}</div>
@@ -310,22 +334,55 @@ export default function AdminUserDetailPage() {
         </div>
       </div>
 
+      {/* User Audit Trail */}
+      <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <History size={18} style={{ color: "var(--accent-blue)" }} />
+          <h2 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Recent Audit Trail</h2>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <p style={{ color: "var(--text-secondary)", fontStyle: "italic", fontSize: "13px" }}>No audit events recorded for this user.</p>
+        ) : (
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--border)", color: "var(--text-secondary)" }}>
+                  <th style={{ padding: "10px 12px" }}>Timestamp</th>
+                  <th style={{ padding: "10px 12px" }}>Action</th>
+                  <th style={{ padding: "10px 12px" }}>IP</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.map((log) => (
+                  <tr key={log._id} style={{ borderBottom: "1px solid var(--border)" }}>
+                    <td style={{ padding: "10px 12px", color: "var(--text-secondary)" }}>{formatIST(log.createdAt)}</td>
+                    <td style={{ padding: "10px 12px", fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--accent-blue)" }}>{log.action}</td>
+                    <td style={{ padding: "10px 12px", fontFamily: "var(--font-mono)", fontSize: "12px", color: "var(--text-secondary)" }}>{log.ip || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
       {/* Suspend Modal */}
       {suspendModalOpen && (
-        <Modal 
-          isOpen={suspendModalOpen} 
+        <Modal
+          isOpen={suspendModalOpen}
           onClose={() => !submittingSuspend && setSuspendModalOpen(false)}
           title="Confirm Account Suspension"
         >
           <form onSubmit={handleSuspend}>
             <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "20px" }}>
-              Specify the security reason for locking this user's profile and freezing all holdings.
+              Specify the security reason for locking this user&apos;s profile and freezing all holdings.
             </p>
 
             <div className="form-group">
               <label className="form-label">Reason for Suspension</label>
-              <textarea 
-                value={suspendReason} 
+              <textarea
+                value={suspendReason}
                 onChange={(e) => setSuspendReason(e.target.value)}
                 placeholder="e.g. Suspected transaction laundering, pending investigation"
                 required
@@ -336,16 +393,16 @@ export default function AdminUserDetailPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setSuspendModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setSuspendModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submittingSuspend}
               >
                 Abort
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-danger"
                 disabled={submittingSuspend}
               >

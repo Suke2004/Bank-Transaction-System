@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import styles from "../../../components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { forgotPassword } from "../../../lib/api/auth";
+import { getErrorMessage } from "../../../lib/api/client";
 import { showToast } from "../../../lib/utils/toast";
 
 export default function ForgotPasswordPage() {
@@ -15,25 +16,24 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) {
       showToast("Email address is required", "warning");
       return;
     }
 
     try {
       setLoading(true);
-      const res = await forgotPassword({ email });
-      showToast("Password reset code sent to email", "success");
-      
-      // Redirect to OTP page passing userId (returned or looked up by backend)
-      if (res.userId) {
-        router.push(`/forgot-password/otp?userId=${res.userId}`);
-      } else {
-        // Fallback if email doesn't exist (returns generic message for security)
-        router.push("/login");
+      await forgotPassword({ email: normalizedEmail });
+      showToast("If an account exists, a recovery code has been sent", "success");
+
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("reset_email", normalizedEmail);
+        sessionStorage.removeItem("reset_otp");
       }
-    } catch (err: any) {
-      showToast(err.message || "Failed to request password reset", "error");
+      router.push("/forgot-password/otp");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to request password reset"), "error");
     } finally {
       setLoading(false);
     }
@@ -53,7 +53,7 @@ export default function ForgotPasswordPage() {
             <span className={styles.taglineHighlight}>Access Credentials</span>
           </h1>
           <p className={styles.description}>
-            If you've forgotten your login credentials, you can trigger a password recovery process. We'll verify your identity via email OTP clearance before allowing password resets.
+            If you&apos;ve forgotten your login credentials, you can trigger a password recovery process. We&apos;ll verify your identity via email OTP clearance before allowing password resets.
           </p>
         </div>
         <div className={styles.brandFooter}>
@@ -66,7 +66,7 @@ export default function ForgotPasswordPage() {
           <div className={styles.formHeader}>
             <h2 className={styles.formTitle}>Forgot Password</h2>
             <p className={styles.formSubtitle}>
-              Enter your email and we'll send a recovery code.
+              Enter your email and we&apos;ll send a recovery code.
             </p>
           </div>
 
@@ -86,7 +86,7 @@ export default function ForgotPasswordPage() {
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary styles.submitBtn"
+              className={`btn btn-primary ${styles.submitBtn}`}
               style={{ width: "100%", padding: "14px", fontSize: "16px", marginTop: "10px" }}
             >
               {loading ? "Requesting Recovery..." : "Send Verification Code"}

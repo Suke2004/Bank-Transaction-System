@@ -1,18 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { 
-  getBeneficiaries, 
-  addBeneficiary, 
-  Beneficiary 
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  getBeneficiaries,
+  addBeneficiary,
+  Beneficiary,
 } from "@/lib/api/beneficiaries";
-import { resendOtp } from "@/lib/api/auth";
+import { sendAuthOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { showToast } from "@/lib/utils/toast";
 import { BeneficiaryCard } from "@/components/banking/BeneficiaryCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Modal } from "@/components/ui/Modal";
 import { OtpInput } from "@/components/ui/OtpInput";
-import { Plus, Users, ShieldAlert } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 
 export default function BeneficiariesPage() {
   const [beneficiaries, setBeneficiaries] = useState<Beneficiary[]>([]);
@@ -25,46 +26,58 @@ export default function BeneficiariesPage() {
   const [accountId, setAccountId] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [otpError, setOtpError] = useState<boolean>(false);
 
-  const fetchBeneficiaries = async () => {
+  const fetchBeneficiaries = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await getBeneficiaries();
       setBeneficiaries(res.beneficiaries || []);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load beneficiaries", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to load beneficiaries"), "error");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchBeneficiaries();
+    let active = true;
+    (async () => {
+      try {
+        const res = await getBeneficiaries();
+        if (active) setBeneficiaries(res.beneficiaries || []);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load beneficiaries"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleStartAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !accountId) {
+    if (!name.trim() || !accountId.trim()) {
       showToast("Please enter payee name and account ID", "warning");
       return;
     }
-    if (accountId.length !== 24) {
+    if (accountId.trim().length !== 24) {
       showToast("Account ID must be a 24-character hex code", "warning");
       return;
     }
-    
-    // Trigger OTP sending
-    handleSendOtp();
+    void handleSendOtp();
   };
 
   const handleSendOtp = async () => {
     try {
       setSubmitting(true);
-      await resendOtp({ purpose: "ADD_BENEFICIARY" });
+      setOtpError(false);
+      await sendAuthOtp("ADD_BENEFICIARY");
       showToast("Verification OTP sent to your email", "success");
       setAddStep("otp");
-    } catch (err: any) {
-      showToast(err.message || "Failed to dispatch verification OTP", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to dispatch verification OTP"), "error");
     } finally {
       setSubmitting(false);
     }
@@ -73,18 +86,20 @@ export default function BeneficiariesPage() {
   const handleVerifyOtpAndAdd = async (otp: string) => {
     try {
       setSubmitting(true);
+      setOtpError(false);
       await addBeneficiary({
         name: name.trim(),
         accountId: accountId.trim(),
         otp,
-        note: note.trim() || undefined
+        note: note.trim() || undefined,
       });
       showToast("Beneficiary saved successfully", "success");
       setAddModalOpen(false);
       resetAddForm();
-      fetchBeneficiaries();
-    } catch (err: any) {
-      showToast(err.message || "Failed to save beneficiary", "error");
+      void fetchBeneficiaries();
+    } catch (err: unknown) {
+      setOtpError(true);
+      showToast(getErrorMessage(err, "Failed to save beneficiary"), "error");
     } finally {
       setSubmitting(false);
     }
@@ -95,6 +110,7 @@ export default function BeneficiariesPage() {
     setName("");
     setAccountId("");
     setNote("");
+    setOtpError(false);
   };
 
   return (
@@ -124,7 +140,7 @@ export default function BeneficiariesPage() {
           <Users size={48} style={{ color: "var(--text-secondary)" }} />
           <h2 style={{ fontSize: "20px", fontWeight: 600 }}>No Beneficiaries</h2>
           <p style={{ color: "var(--text-secondary)", maxWidth: "400px", margin: "0 auto 16px auto", textAlign: "center" }}>
-            You haven't saved any recipient accounts yet. Add one to accelerate future fund transfers.
+            You haven&apos;t saved any recipient accounts yet. Add one to accelerate future fund transfers.
           </p>
           <button onClick={() => setAddModalOpen(true)} className="btn btn-primary">
             Add Your First Payee
@@ -133,9 +149,9 @@ export default function BeneficiariesPage() {
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "24px" }}>
           {beneficiaries.map((ben) => (
-            <BeneficiaryCard 
-              key={ben._id} 
-              beneficiary={ben} 
+            <BeneficiaryCard
+              key={ben._id}
+              beneficiary={ben}
               onRefresh={fetchBeneficiaries}
             />
           ))}
@@ -143,18 +159,18 @@ export default function BeneficiariesPage() {
       )}
 
       {/* Modal for adding beneficiary */}
-      <Modal 
-        isOpen={addModalOpen} 
-        onClose={() => !submitting && setAddModalOpen(false)} 
+      <Modal
+        isOpen={addModalOpen}
+        onClose={() => !submitting && setAddModalOpen(false)}
         title={addStep === "form" ? "Add Beneficiary" : "Verify OTP"}
       >
         {addStep === "form" ? (
           <form onSubmit={handleStartAdd}>
             <div className="form-group">
               <label className="form-label">Payee Full Name</label>
-              <input 
-                type="text" 
-                value={name} 
+              <input
+                type="text"
+                value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Alice Smith"
                 required
@@ -165,9 +181,9 @@ export default function BeneficiariesPage() {
 
             <div className="form-group" style={{ marginTop: "16px" }}>
               <label className="form-label">Account ID</label>
-              <input 
-                type="text" 
-                value={accountId} 
+              <input
+                type="text"
+                value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
                 placeholder="24-character hexadecimal code"
                 required
@@ -179,9 +195,9 @@ export default function BeneficiariesPage() {
 
             <div className="form-group" style={{ marginTop: "16px" }}>
               <label className="form-label">Note / Reference (Optional)</label>
-              <input 
-                type="text" 
-                value={note} 
+              <input
+                type="text"
+                value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="e.g. Partner, Landlord"
                 maxLength={200}
@@ -190,16 +206,16 @@ export default function BeneficiariesPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setAddModalOpen(false)} 
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
                 className="btn btn-secondary"
                 disabled={submitting}
               >
                 Cancel
               </button>
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 className="btn btn-primary"
                 disabled={submitting}
               >
@@ -212,15 +228,15 @@ export default function BeneficiariesPage() {
             <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
               We have dispatched a 6-digit OTP to your registered email to authorise saving this new payee.
             </p>
-            
+
             <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
-              <OtpInput onComplete={handleVerifyOtpAndAdd} onResend={handleSendOtp} />
+              <OtpInput onComplete={handleVerifyOtpAndAdd} onResend={handleSendOtp} isError={otpError} />
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <button 
-                type="button" 
-                onClick={() => setAddStep("form")} 
+              <button
+                type="button"
+                onClick={() => setAddStep("form")}
                 className="btn btn-secondary"
                 disabled={submitting}
               >

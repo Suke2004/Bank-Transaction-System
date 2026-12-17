@@ -1,12 +1,41 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { adminGetAuditLogs, adminGetAuditLogsCsvUrl, AuditLog } from "@/lib/api/admin";
+import { adminGetAuditLogs, adminGetAuditLogsCsvUrl, AuditLog, AuditMetadata } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
 import { formatIST } from "@/lib/utils/date";
 import { showToast } from "@/lib/utils/toast";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Pagination } from "@/components/ui/Pagination";
-import { Download, Terminal, User, Clock, ShieldCheck, HelpCircle } from "lucide-react";
+import { Download, User, Clock } from "lucide-react";
+
+const AUDIT_ACTION_OPTIONS = [
+  "USER_LOGIN_SUCCESS",
+  "USER_LOGIN_OTP_SENT",
+  "USER_LOGOUT",
+  "USER_REGISTER_INITIATED",
+  "USER_EMAIL_VERIFIED",
+  "USER_PASSWORD_CHANGED",
+  "USER_PASSWORD_RESET_SUCCESS",
+  "ACCOUNT_CREATED",
+  "ACCOUNT_CLOSED",
+  "ACCOUNT_FROZEN",
+  "ACCOUNT_UNFROZEN",
+  "ACCOUNT_CLOSED_BY_ADMIN",
+  "ACCOUNT_LIMIT_CHANGED",
+  "ACCOUNT_FUNDED",
+  "TRANSACTION_COMPLETED",
+  "TRANSACTION_FAILED",
+  "TRANSACTION_FLAGGED",
+  "TRANSACTION_REVERSED",
+  "INITIAL_FUNDS_ADDED",
+  "BENEFICIARY_ADDED",
+  "BENEFICIARY_DELETED",
+  "USER_SUSPENDED",
+  "USER_UNSUSPENDED",
+  "USER_ROLE_CHANGED",
+  "CONFIG_UPDATED",
+];
 
 export default function AdminAuditLogsPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -16,26 +45,28 @@ export default function AdminAuditLogsPage() {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalLogs, setTotalLogs] = useState<number>(0);
 
-  const fetchLogs = async () => {
-    try {
-      setLoading(true);
-      const res = await adminGetAuditLogs({
-        action: actionFilter || undefined,
-        page,
-        limit: 15
-      });
-      setLogs(res.logs || []);
-      setTotalPages(res.pagination?.pages || 1);
-      setTotalLogs(res.pagination?.total || 0);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load system audit trails", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchLogs();
+    let active = true;
+    (async () => {
+      try {
+        const res = await adminGetAuditLogs({
+          action: actionFilter || undefined,
+          page,
+          limit: 15,
+        });
+        if (!active) return;
+        setLogs(res.logs || []);
+        setTotalPages(res.pagination?.pages || 1);
+        setTotalLogs(res.pagination?.total || 0);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load system audit trails"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [actionFilter, page]);
 
   const handleDownloadCsv = () => {
@@ -44,28 +75,26 @@ export default function AdminAuditLogsPage() {
     showToast("Audit logs CSV download started", "info");
   };
 
-  // Human-readable action mapping
   const formatAction = (act: string) => {
     return act.replace(/_/g, " ").toUpperCase();
   };
 
-  // Human-readable metadata extractor
-  const formatMetadata = (meta: any) => {
+  const formatMetadata = (meta: AuditMetadata | string | null | undefined) => {
     if (!meta) return "—";
     try {
       if (typeof meta === "string") return meta;
-      // Extract key highlights to keep table clean
       const keys = Object.keys(meta);
       if (keys.length === 0) return "—";
-      return keys.map(k => `${k}: ${typeof meta[k] === "object" ? JSON.stringify(meta[k]) : meta[k]}`).join(" | ");
-    } catch (e) {
+      return keys
+        .map((k) => `${k}: ${typeof meta[k] === "object" && meta[k] !== null ? JSON.stringify(meta[k]) : String(meta[k])}`)
+        .join(" | ");
+    } catch {
       return JSON.stringify(meta);
     }
   };
 
   return (
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
-      {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
         <div>
           <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>Security Audit Trails</h1>
@@ -78,31 +107,20 @@ export default function AdminAuditLogsPage() {
         </button>
       </div>
 
-      {/* Filter panel */}
       <div className="glass-card" style={{ padding: "16px", display: "flex", gap: "16px" }}>
-        <select 
-          value={actionFilter} 
-          onChange={(e) => { setActionFilter(e.target.value); setPage(1); }}
-          className="form-input" 
-          style={{ width: "260px", padding: "10px 16px" }}
+        <select
+          value={actionFilter}
+          onChange={(e) => { setLoading(true); setActionFilter(e.target.value); setPage(1); }}
+          className="form-input"
+          style={{ width: "280px", padding: "10px 16px" }}
         >
           <option value="">All Actions</option>
-          <option value="USER_LOGIN">USER_LOGIN</option>
-          <option value="USER_LOGIN_OTP_SENT">USER_LOGIN_OTP_SENT</option>
-          <option value="USER_REGISTER">USER_REGISTER</option>
-          <option value="TRANSACTION_CREATE">TRANSACTION_CREATE</option>
-          <option value="TRANSACTION_REVERSE">TRANSACTION_REVERSE</option>
-          <option value="ACCOUNT_FREEZE">ACCOUNT_FREEZE</option>
-          <option value="ACCOUNT_UNFREEZE">ACCOUNT_UNFREEZE</option>
-          <option value="ACCOUNT_LIMIT_CHANGE">ACCOUNT_LIMIT_CHANGE</option>
-          <option value="ACCOUNT_FUND">ACCOUNT_FUND</option>
-          <option value="USER_SUSPEND">USER_SUSPEND</option>
-          <option value="USER_UNSUSPEND">USER_UNSUSPEND</option>
-          <option value="CONFIG_UPDATE">CONFIG_UPDATE</option>
+          {AUDIT_ACTION_OPTIONS.map((action) => (
+            <option key={action} value={action}>{action}</option>
+          ))}
         </select>
       </div>
 
-      {/* Logs Table */}
       <div className="glass-card" style={{ padding: 0 }}>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "13px" }}>
@@ -148,14 +166,14 @@ export default function AdminAuditLogsPage() {
                       </span>
                     </td>
                     <td style={{ padding: "14px 24px" }}>
-                      <span style={{ 
-                        fontFamily: "var(--font-mono)", 
-                        fontSize: "11px", 
-                        background: "rgba(30,111,234,0.08)", 
+                      <span style={{
+                        fontFamily: "var(--font-mono)",
+                        fontSize: "11px",
+                        background: "rgba(30,111,234,0.08)",
                         color: "var(--accent-blue)",
                         padding: "3px 6px",
                         borderRadius: "4px",
-                        fontWeight: 600
+                        fontWeight: 600,
                       }}>
                         {formatAction(log.action)}
                       </span>
@@ -174,15 +192,14 @@ export default function AdminAuditLogsPage() {
         </div>
       </div>
 
-      {/* Pagination */}
       {!loading && totalPages > 1 && (
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
-          <Pagination 
-            page={page} 
-            totalPages={totalPages} 
+          <Pagination
+            page={page}
+            totalPages={totalPages}
             totalItems={totalLogs}
             limit={15}
-            onPageChange={setPage} 
+            onPageChange={(newPage) => { setLoading(true); setPage(newPage); }}
           />
         </div>
       )}

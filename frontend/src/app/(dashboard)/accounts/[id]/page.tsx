@@ -1,15 +1,18 @@
 "use client";
 
-import React, { useEffect, useState, use } from "react";
+import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { 
-  getAccountDetail, 
-  getAccountStatement, 
-  closeAccount, 
-  Account, 
-  StatementEntry 
+import {
+  getAccountDetail,
+  getAccountStatement,
+  downloadStatementCsvUrl,
+  closeAccount,
+  Account,
+  StatementEntry,
 } from "@/lib/api/accounts";
-import { resendOtp } from "@/lib/api/auth";
+import { sendAuthOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
+import { usePrivacy } from "@/lib/context/PrivacyContext";
 import { formatRupees } from "@/lib/utils/currency";
 import { formatIST } from "@/lib/utils/date";
 import { showToast } from "@/lib/utils/toast";
@@ -19,26 +22,29 @@ import { Pagination } from "@/components/ui/Pagination";
 import { Modal } from "@/components/ui/Modal";
 import { OtpInput } from "@/components/ui/OtpInput";
 import Link from "next/link";
-import { 
-  ArrowLeft, 
-  Download, 
-  Trash2, 
-  Calendar, 
-  Info, 
-  ArrowUpRight, 
-  ArrowDownLeft, 
-  Clock 
+import {
+  ArrowLeft,
+  Download,
+  Trash2,
+  Calendar,
+  Info,
+  ArrowUpRight,
+  ArrowDownLeft,
+  Clock,
 } from "lucide-react";
 
 export default function AccountDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const router = useRouter();
+  const { maskValue } = usePrivacy();
 
   const [account, setAccount] = useState<Account | null>(null);
   const [entries, setEntries] = useState<StatementEntry[]>([]);
+  const [totalCredited, setTotalCredited] = useState<number>(0);
+  const [totalDebited, setTotalDebited] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(true);
-  
+
   // Filters
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
@@ -51,82 +57,66 @@ export default function AccountDetailPage() {
   const [closeStep, setCloseStep] = useState<"confirm" | "otp">("confirm");
   const [sendingOtp, setSendingOtp] = useState<boolean>(false);
   const [closing, setClosing] = useState<boolean>(false);
-
-  const fetchDetails = async () => {
-    try {
-      setLoading(true);
-      const accRes = await getAccountDetail(id);
-      setAccount(accRes.account);
-
-      const stmtRes = await getAccountStatement(id, {
-        from: fromDate || undefined,
-        to: toDate || undefined,
-        page,
-        limit: 10
-      });
-      setEntries(stmtRes.entries || []);
-      setTotalPages(stmtRes.pagination?.pages || 1);
-      setTotalEntries(stmtRes.pagination?.total || 0);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load account details", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [otpError, setOtpError] = useState<boolean>(false);
 
   useEffect(() => {
-    fetchDetails();
+    let active = true;
+    (async () => {
+      try {
+        const [accRes, stmtRes] = await Promise.all([
+          getAccountDetail(id),
+          getAccountStatement(id, {
+            from: fromDate || undefined,
+            to: toDate || undefined,
+            page,
+            limit: 10,
+          }),
+        ]);
+        if (!active) return;
+        setAccount(accRes.account);
+        setEntries(stmtRes.entries || []);
+        setTotalPages(stmtRes.pagination?.pages || 1);
+        setTotalEntries(stmtRes.pagination?.total || 0);
+        setTotalCredited(stmtRes.summary?.totalCredit ?? 0);
+        setTotalDebited(stmtRes.summary?.totalDebit ?? 0);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load account details"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [id, page, fromDate, toDate]);
 
-  // Calculations based on statement entries
-  const totalCredited = entries
-    .filter(e => e.type === "CREDIT")
-    .reduce((sum, curr) => sum + curr.amount, 0);
-
-  const totalDebited = entries
-    .filter(e => e.type === "DEBIT")
-    .reduce((sum, curr) => sum + curr.amount, 0);
-
   const handleDownloadCsv = () => {
-    let url = `/api/v1/accounts/${id}/statement/csv`;
-    const qParams = new URLSearchParams();
-    if (fromDate) qParams.append("from", fromDate);
-    if (toDate) qParams.append("to", toDate);
-    
-    const queryString = qParams.toString();
-    if (queryString) {
-      url += `?${queryString}`;
-    }
-    
+    const url = downloadStatementCsvUrl(id, {
+      from: fromDate || undefined,
+      to: toDate || undefined,
+    });
     window.open(url, "_blank");
     showToast("Statement CSV download initiated", "info");
   };
 
-  const handleStartCloseFlow = async () => {
+  const handleStartCloseFlow = () => {
     if (account && account.balance > 0) {
       showToast("Account balance must be exactly ₹0.00 to close it. Please transfer out your remaining funds first.", "warning");
       return;
     }
-    
-    try {
-      setSendingOtp(true);
-      setCloseModalOpen(true);
-      setCloseStep("confirm");
-    } catch (err: any) {
-      showToast(err.message || "Failed to initiate close flow", "error");
-    } finally {
-      setSendingOtp(false);
-    }
+    setCloseStep("confirm");
+    setOtpError(false);
+    setCloseModalOpen(true);
   };
 
   const handleSendCloseOtp = async () => {
     try {
       setSendingOtp(true);
-      await resendOtp({ purpose: "CLOSE_ACCOUNT" });
+      await sendAuthOtp("CLOSE_ACCOUNT");
       showToast("OTP sent to your registered email address", "success");
       setCloseStep("otp");
-    } catch (err: any) {
-      showToast(err.message || "Failed to send OTP", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to send OTP"), "error");
     } finally {
       setSendingOtp(false);
     }
@@ -135,12 +125,14 @@ export default function AccountDetailPage() {
   const handleVerifyCloseOtp = async (otp: string) => {
     try {
       setClosing(true);
+      setOtpError(false);
       await closeAccount(id, otp);
       showToast("Account ledger closed successfully", "success");
       setCloseModalOpen(false);
       router.push("/accounts");
-    } catch (err: any) {
-      showToast(err.message || "Verification failed. Please check the OTP.", "error");
+    } catch (err: unknown) {
+      setOtpError(true);
+      showToast(getErrorMessage(err, "Verification failed. Please check the OTP."), "error");
     } finally {
       setClosing(false);
     }
@@ -150,8 +142,8 @@ export default function AccountDetailPage() {
     <div style={{ animation: "slideUp var(--transition-normal)", display: "flex", flexDirection: "column", gap: "32px" }}>
       {/* Back button */}
       <div>
-        <button 
-          onClick={() => router.push("/accounts")} 
+        <button
+          onClick={() => router.push("/accounts")}
           style={{ display: "inline-flex", alignItems: "center", gap: "8px", color: "var(--text-secondary)", fontSize: "14px", fontWeight: 500, background: "none", border: "none", cursor: "pointer" }}
         >
           <ArrowLeft size={16} />
@@ -177,7 +169,7 @@ export default function AccountDetailPage() {
             </p>
           </div>
 
-          <div style={{ display: "flex", gap: "12px" }}>
+          <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
             <button onClick={handleDownloadCsv} className="btn btn-secondary">
               <Download size={18} />
               <span>Download CSV</span>
@@ -197,7 +189,7 @@ export default function AccountDetailPage() {
         <div className="glass-card" style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "8px" }}>
           <span style={{ fontSize: "13px", color: "var(--text-secondary)", fontWeight: 500 }}>CURRENT BALANCE</span>
           <span style={{ fontSize: "22px", fontWeight: 700, fontFamily: "var(--font-mono)" }}>
-            {loading && !account ? <Skeleton width="100px" height="26px" /> : formatRupees(account?.balance || 0)}
+            {loading && !account ? <Skeleton width="100px" height="26px" /> : maskValue(formatRupees(account?.balance || 0))}
           </span>
         </div>
 
@@ -227,25 +219,25 @@ export default function AccountDetailPage() {
       <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "16px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600 }}>Ledger Statement</h2>
-          
+
           {/* Date Pickers */}
           <div style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(10,22,40,0.8)", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
               <Calendar size={16} style={{ color: "var(--text-secondary)" }} />
-              <input 
-                type="date" 
-                value={fromDate} 
-                onChange={(e) => { setFromDate(e.target.value); setPage(1); }}
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => { setLoading(true); setFromDate(e.target.value); setPage(1); }}
                 style={{ background: "none", border: "none", color: "var(--text-primary)", fontSize: "14px" }}
               />
             </div>
             <span style={{ color: "var(--text-secondary)" }}>to</span>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "rgba(10,22,40,0.8)", border: "1px solid var(--border)", padding: "8px 12px", borderRadius: "8px" }}>
               <Calendar size={16} style={{ color: "var(--text-secondary)" }} />
-              <input 
-                type="date" 
-                value={toDate} 
-                onChange={(e) => { setToDate(e.target.value); setPage(1); }}
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => { setLoading(true); setToDate(e.target.value); setPage(1); }}
                 style={{ background: "none", border: "none", color: "var(--text-primary)", fontSize: "14px" }}
               />
             </div>
@@ -260,8 +252,8 @@ export default function AccountDetailPage() {
                 <th style={{ padding: "12px 16px" }}>Timestamp</th>
                 <th style={{ padding: "12px 16px" }}>Transaction ID / Description</th>
                 <th style={{ padding: "12px 16px" }}>Type</th>
-                <th style={{ padding: "12px 16px", textAnchor: "end", textAlign: "right" }}>Amount</th>
-                <th style={{ padding: "12px 16px", textAnchor: "end", textAlign: "right" }}>Running Balance</th>
+                <th style={{ padding: "12px 16px", textAlign: "right" }}>Amount</th>
+                <th style={{ padding: "12px 16px", textAlign: "right" }}>Running Balance</th>
               </tr>
             </thead>
             <tbody>
@@ -307,13 +299,13 @@ export default function AccountDetailPage() {
                         </div>
                       </td>
                       <td style={{ padding: "16px" }}>
-                        <span style={{ 
-                          display: "inline-flex", 
-                          alignItems: "center", 
+                        <span style={{
+                          display: "inline-flex",
+                          alignItems: "center",
                           gap: "4px",
                           color: isCredit ? "var(--accent-emerald)" : "var(--error)",
                           fontWeight: 600,
-                          fontSize: "13px"
+                          fontSize: "13px",
                         }}>
                           {isCredit ? <ArrowDownLeft size={14} /> : <ArrowUpRight size={14} />}
                           {entry.type}
@@ -336,12 +328,12 @@ export default function AccountDetailPage() {
         {/* Pagination */}
         {!loading && totalPages > 1 && (
           <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "16px" }}>
-            <Pagination 
-              page={page} 
-              totalPages={totalPages} 
+            <Pagination
+              page={page}
+              totalPages={totalPages}
               totalItems={totalEntries}
               limit={10}
-              onPageChange={setPage} 
+              onPageChange={(newPage) => { setLoading(true); setPage(newPage); }}
             />
           </div>
         )}
@@ -349,8 +341,8 @@ export default function AccountDetailPage() {
 
       {/* Close Account Modal */}
       {closeModalOpen && (
-        <Modal 
-          isOpen={closeModalOpen} 
+        <Modal
+          isOpen={closeModalOpen}
           onClose={() => !closing && setCloseModalOpen(false)}
           title="Close Ledger Account"
         >
@@ -373,9 +365,9 @@ export default function AccountDetailPage() {
                 <button onClick={() => setCloseModalOpen(false)} className="btn btn-secondary">
                   Abort
                 </button>
-                <button 
-                  onClick={handleSendCloseOtp} 
-                  className="btn btn-danger" 
+                <button
+                  onClick={handleSendCloseOtp}
+                  className="btn btn-danger"
                   disabled={sendingOtp}
                 >
                   {sendingOtp ? "Sending Verification..." : "Confirm & Send OTP"}
@@ -388,21 +380,21 @@ export default function AccountDetailPage() {
               <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "24px" }}>
                 We have dispatched a 6-digit OTP code to your registered email to complete the closure request.
               </p>
-              
+
               <div style={{ display: "flex", justifyContent: "center", marginBottom: "32px" }}>
-                <OtpInput onComplete={handleVerifyCloseOtp} onResend={handleSendCloseOtp} />
+                <OtpInput onComplete={handleVerifyCloseOtp} onResend={handleSendCloseOtp} isError={otpError} />
               </div>
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <button 
-                  type="button" 
-                  onClick={() => setCloseStep("confirm")} 
+                <button
+                  type="button"
+                  onClick={() => setCloseStep("confirm")}
                   className="btn btn-secondary"
                   disabled={closing}
                 >
                   Back
                 </button>
-                
+
                 {closing && (
                   <span style={{ fontSize: "14px", color: "var(--text-secondary)" }}>
                     Closing Ledger Account...

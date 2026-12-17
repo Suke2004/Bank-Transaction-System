@@ -1,33 +1,36 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { 
-  adminSearchUsers, 
-  adminGetAccounts, 
-  adminGetTransactions, 
+import {
+  adminSearchUsers,
+  adminGetAccounts,
+  adminGetTransactions,
   adminGetSystemHealth,
-  SystemHealth 
+  SystemHealth,
 } from "@/lib/api/admin";
+import { getErrorMessage } from "@/lib/api/client";
+import { useAuth } from "@/lib/context/AuthContext";
 import { Transaction } from "@/lib/api/transactions";
 import { formatRupees } from "@/lib/utils/currency";
 import { showToast } from "@/lib/utils/toast";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Badge } from "@/components/ui/Badge";
-import { 
-  Users, 
-  Wallet, 
-  ArrowRightLeft, 
-  ShieldAlert, 
-  Activity, 
-  Server, 
+import {
+  Users,
+  Wallet,
+  ArrowRightLeft,
+  ShieldAlert,
+  Activity,
+  Server,
   Database,
-  Cpu
+  Cpu,
 } from "lucide-react";
 
 export default function AdminDashboardPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const isAdminOrAbove = Boolean(user && ["admin", "superAdmin"].includes(user.role));
 
   // Metrics
   const [totalUsers, setTotalUsers] = useState<number>(0);
@@ -40,39 +43,39 @@ export default function AdminDashboardPage() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const loadAdminStats = async () => {
-    try {
-      setLoading(true);
-      const [usersRes, accountsRes, txRes, flaggedRes, healthRes] = await Promise.all([
-        adminSearchUsers({ limit: 1 }),
-        adminGetAccounts({ limit: 1 }),
-        adminGetTransactions({ limit: 1 }),
-        adminGetTransactions({ flagged: true, limit: 5 }),
-        adminGetSystemHealth()
-      ]);
-
-      setTotalUsers(usersRes.pagination?.total || 0);
-      setTotalAccounts(accountsRes.pagination?.total || 0);
-      setTotalTransactions(txRes.pagination?.total || 0);
-      
-      // The flaggedRes is actually our flagged list, so its total is the number of flagged transactions
-      setTotalFlagged(flaggedRes.pagination?.total || 0);
-      setFlaggedTransactions(flaggedRes.transactions || []);
-      setHealth(healthRes);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load admin telemetry data", "error");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadAdminStats();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const [usersRes, accountsRes, txRes, flaggedRes, healthRes] = await Promise.all([
+          adminSearchUsers({ limit: 1 }),
+          adminGetAccounts({ limit: 1 }),
+          adminGetTransactions({ limit: 1 }),
+          adminGetTransactions({ flagged: true, limit: 5 }),
+          isAdminOrAbove ? adminGetSystemHealth() : Promise.resolve(null),
+        ]);
+        if (!active) return;
+
+        setTotalUsers(usersRes.pagination?.total || 0);
+        setTotalAccounts(accountsRes.pagination?.total || 0);
+        setTotalTransactions(txRes.pagination?.total || 0);
+        setTotalFlagged(flaggedRes.pagination?.total || 0);
+        setFlaggedTransactions(flaggedRes.transactions || []);
+        setHealth(healthRes);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load admin telemetry data"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isAdminOrAbove]);
 
   const formatUptime = (seconds: number) => {
-    const d = Math.floor(seconds / (3600*24));
-    const h = Math.floor((seconds % (3600*24)) / 3600);
+    const d = Math.floor(seconds / (3600 * 24));
+    const h = Math.floor((seconds % (3600 * 24)) / 3600);
     const m = Math.floor((seconds % 3600) / 60);
     return `${d}d ${h}h ${m}m`;
   };
@@ -118,15 +121,15 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="glass-card" style={{ padding: "24px", display: "flex", alignItems: "center", gap: "20px" }}>
-          <div style={{ 
-            background: totalFlagged > 0 ? "rgba(255, 77, 106, 0.12)" : "rgba(255, 255, 255, 0.05)", 
-            color: totalFlagged > 0 ? "var(--error)" : "var(--text-secondary)", 
-            width: "48px", 
-            height: "48px", 
-            borderRadius: "10px", 
-            display: "flex", 
-            alignItems: "center", 
-            justifyContent: "center" 
+          <div style={{
+            background: totalFlagged > 0 ? "rgba(255, 77, 106, 0.12)" : "rgba(255, 255, 255, 0.05)",
+            color: totalFlagged > 0 ? "var(--error)" : "var(--text-secondary)",
+            width: "48px",
+            height: "48px",
+            borderRadius: "10px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}>
             <ShieldAlert size={22} />
           </div>
@@ -138,7 +141,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Main Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.5fr 1fr", gap: "24px" }}>
+      <div className="responsive-split">
         {/* Left Side: Flagged Transactions */}
         <div className="glass-card" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
           <h2 style={{ fontSize: "18px", fontWeight: 600, margin: 0 }}>Flagged Transactions</h2>
@@ -190,8 +193,8 @@ export default function AdminDashboardPage() {
                         {tx.flagReason || "Compliance audit alert"}
                       </td>
                       <td style={{ padding: "12px 8px", textAlign: "right" }}>
-                        <button 
-                          onClick={() => router.push(`/admin/transactions?id=${tx._id}`)} 
+                        <button
+                          onClick={() => router.push(`/admin/transactions?id=${tx._id}`)}
                           style={{ color: "var(--accent-blue)", background: "none", border: "none", cursor: "pointer", fontWeight: 500 }}
                         >
                           View
@@ -219,6 +222,10 @@ export default function AdminDashboardPage() {
                 <Skeleton height="45px" />
                 <Skeleton height="45px" />
               </>
+            ) : !isAdminOrAbove ? (
+              <p style={{ color: "var(--text-secondary)", fontSize: "13px", lineHeight: 1.5 }}>
+                Infrastructure diagnostics are restricted to Administrator and Super Administrator roles.
+              </p>
             ) : health ? (
               <>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px", background: "rgba(10,22,40,0.5)", border: "1px solid var(--border)", borderRadius: "8px" }}>
@@ -234,7 +241,7 @@ export default function AdminDashboardPage() {
                     <Database size={16} style={{ color: "var(--text-secondary)" }} />
                     <span style={{ fontSize: "14px" }}>MongoDB Connection</span>
                   </div>
-                  <span style={{ fontSize: "13px", fontWeight: 600, color: health.db?.status === "connected" || health.db?.status === "healthy" ? "var(--accent-emerald)" : "var(--error)" }}>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: health.db?.status === "connected" ? "var(--accent-emerald)" : "var(--error)" }}>
                     {health.db?.status?.toUpperCase() || "CONNECTED"}
                   </span>
                 </div>

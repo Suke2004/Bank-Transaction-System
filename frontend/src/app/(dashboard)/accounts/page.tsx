@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { getAccounts, createAccount, Account } from "@/lib/api/accounts";
+import { getErrorMessage } from "@/lib/api/client";
 import { AccountCard } from "@/components/banking/AccountCard";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { Modal } from "@/components/ui/Modal";
 import { showToast } from "@/lib/utils/toast";
-import { Plus, Check, ShieldAlert } from "lucide-react";
+import { Plus, ShieldAlert } from "lucide-react";
 
 export default function AccountsPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -15,20 +16,32 @@ export default function AccountsPage() {
   const [nickname, setNickname] = useState<string>("");
   const [submitting, setSubmitting] = useState<boolean>(false);
 
-  const loadAccounts = async () => {
+  const loadAccounts = useCallback(async () => {
     try {
-      setLoading(true);
       const res = await getAccounts();
       setAccounts(res.accounts || []);
-    } catch (err: any) {
-      showToast(err.message || "Failed to load accounts", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to load accounts"), "error");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadAccounts();
+    let active = true;
+    (async () => {
+      try {
+        const res = await getAccounts();
+        if (active) setAccounts(res.accounts || []);
+      } catch (err: unknown) {
+        if (active) showToast(getErrorMessage(err, "Failed to load accounts"), "error");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleOpenAccount = async (e: React.FormEvent) => {
@@ -40,8 +53,8 @@ export default function AccountsPage() {
       setNickname("");
       setModalOpen(false);
       await loadAccounts();
-    } catch (err: any) {
-      showToast(err.message || "Could not open new account", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Could not open new account"), "error");
     } finally {
       setSubmitting(false);
     }
@@ -55,8 +68,8 @@ export default function AccountsPage() {
           <h1 style={{ fontSize: "28px", fontWeight: 700, marginBottom: "4px" }}>Account Ledgers</h1>
           <p style={{ color: "var(--text-secondary)" }}>Manage your multiple active balances and credit accounts.</p>
         </div>
-        
-        <button 
+
+        <button
           onClick={() => setModalOpen(true)}
           className="btn btn-primary"
           disabled={loading || accounts.length >= 5}
@@ -68,7 +81,7 @@ export default function AccountsPage() {
 
       {/* Account cards grid */}
       {loading ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "20px" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "20px" }}>
           <Skeleton height="160px" />
           <Skeleton height="160px" />
           <Skeleton height="160px" />
@@ -86,7 +99,7 @@ export default function AccountsPage() {
         </div>
       ) : (
         <div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))", gap: "24px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "24px" }}>
             {accounts.map((acc) => (
               <AccountCard key={acc._id} account={acc} onRefresh={loadAccounts} />
             ))}
@@ -103,43 +116,43 @@ export default function AccountsPage() {
 
       {/* Modal for opening account */}
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Open Account Ledger">
-          <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "20px" }}>
-            Give your new ledger account a nickname for easy identification (e.g. "Savings Account", "Business Vault").
-          </p>
-          
-          <form onSubmit={handleOpenAccount} className="form">
-            <div className="form-group">
-              <label className="form-label">Account Nickname (Optional)</label>
-              <input 
-                type="text" 
-                value={nickname} 
-                onChange={(e) => setNickname(e.target.value)}
-                placeholder="e.g. Expense Pool"
-                maxLength={50}
-                className="form-input"
-                autoFocus
-              />
-            </div>
-            
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
-              <button 
-                type="button" 
-                onClick={() => setModalOpen(false)} 
-                className="btn btn-secondary"
-                disabled={submitting}
-              >
-                Cancel
-              </button>
-              <button 
-                type="submit" 
-                className="btn btn-primary"
-                disabled={submitting}
-              >
-                {submitting ? "Opening Ledger..." : "Open Account"}
-              </button>
-            </div>
-          </form>
-        </Modal>
+        <p style={{ color: "var(--text-secondary)", fontSize: "14px", marginBottom: "20px" }}>
+          Give your new ledger account a nickname for easy identification (e.g. &quot;Savings Account&quot;, &quot;Business Vault&quot;).
+        </p>
+
+        <form onSubmit={handleOpenAccount} className="form">
+          <div className="form-group">
+            <label className="form-label">Account Nickname (Optional)</label>
+            <input
+              type="text"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              placeholder="e.g. Expense Pool"
+              maxLength={50}
+              className="form-input"
+              autoFocus
+            />
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: "12px", marginTop: "24px" }}>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="btn btn-secondary"
+              disabled={submitting}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+            >
+              {submitting ? "Opening Ledger..." : "Open Account"}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

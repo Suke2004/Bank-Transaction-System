@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import styles from "./BeneficiaryCard.module.css";
 import { Send, Trash2, User } from "lucide-react";
 import { Beneficiary, deleteBeneficiary } from "../../lib/api/beneficiaries";
+import { getErrorMessage } from "../../lib/api/client";
 import { useRouter } from "next/navigation";
 import { Modal } from "../ui/Modal";
 import { PinInput } from "../ui/PinInput";
@@ -32,9 +33,9 @@ export const BeneficiaryCard: React.FC<BeneficiaryCardProps> = ({ beneficiary, o
       setDeleteOpen(false);
       showToast("Beneficiary removed successfully", "success");
       if (onRefresh) onRefresh();
-    } catch (err: any) {
+    } catch (err: unknown) {
       setPinError(true);
-      showToast(err.message || "Failed to remove beneficiary", "error");
+      showToast(getErrorMessage(err, "Failed to remove beneficiary"), "error");
     } finally {
       setDeleting(false);
     }
@@ -58,7 +59,7 @@ export const BeneficiaryCard: React.FC<BeneficiaryCardProps> = ({ beneficiary, o
         </div>
 
         <div className={styles.actions}>
-          <button onClick={handleSendMoney} className="btn btn-primary styles.sendBtn">
+          <button onClick={handleSendMoney} className={`btn btn-primary ${styles.sendBtn}`}>
             <Send size={14} />
             Send Money
           </button>

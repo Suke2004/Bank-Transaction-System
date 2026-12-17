@@ -1,16 +1,16 @@
 .card {
-  background: linear-gradient(135deg, rgba(15, 29, 53, 0.9) 0%, rgba(10, 22, 40, 0.95) 100%);
+  background: linear-gradient(135deg, rgba(20, 29, 53, 0.94) 0%, rgba(11, 16, 32, 0.98) 100%);
   border: 1px solid var(--border);
   border-radius: 20px;
   padding: 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  height: 220px;
+  min-height: 224px;
   position: relative;
   overflow: hidden;
   box-shadow: var(--shadow-md);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.3s ease;
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s ease, box-shadow 0.25s ease;
 }
 
 .card:hover {
@@ -129,11 +129,17 @@
 }
 
 .balance {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 800;
   color: var(--text-primary);
   letter-spacing: -0.5px;
   margin-top: 2px;
+}
+
+.limitTag {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .footer {
@@ -141,13 +147,14 @@
   justify-content: space-between;
   align-items: center;
   z-index: 1;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
   padding-top: 12px;
 }
 
 .actions {
   display: flex;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
 }
 
 .actionLink {
@@ -163,4 +170,23 @@
 .actionLink:hover {
   color: var(--accent-blue-hover);
   text-decoration: underline;
+}
+
+.sendLink {
+  font-size: 12px;
+  font-weight: 600;
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  padding: 4px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.2s ease, transform 0.15s ease;
+}
+
+.sendLink:hover {
+  background: rgba(16, 185, 129, 0.22);
+  transform: translateY(-1px);
 }

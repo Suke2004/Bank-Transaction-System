@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import styles from "./AccountCard.module.css";
-import { Edit2, Check, Copy, ExternalLink } from "lucide-react";
+import { Edit2, Copy, ExternalLink, Send } from "lucide-react";
 import { Account, updateAccountNickname } from "../../lib/api/accounts";
+import { getErrorMessage } from "../../lib/api/client";
 import { formatRupees } from "../../lib/utils/currency";
 import { showToast } from "../../lib/utils/toast";
+import { usePrivacy } from "../../lib/context/PrivacyContext";
 import { Badge } from "../ui/Badge";
 
 interface AccountCardProps {
@@ -18,12 +20,13 @@ export const AccountCard: React.FC<AccountCardProps> = ({ account, onRefresh }) 
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [nickname, setNickname] = useState<string>(account.nickname || "");
   const [saving, setSaving] = useState<boolean>(false);
+  const { maskValue } = usePrivacy();
 
   const handleCopyId = async () => {
     try {
       await navigator.clipboard.writeText(account._id);
       showToast("Account ID copied to clipboard", "success");
-    } catch (err) {
+    } catch {
       showToast("Failed to copy account ID", "error");
     }
   };
@@ -39,8 +42,8 @@ export const AccountCard: React.FC<AccountCardProps> = ({ account, onRefresh }) 
       setIsEditing(false);
       showToast("Nickname updated successfully", "success");
       if (onRefresh) onRefresh();
-    } catch (err: any) {
-      showToast(err.message || "Failed to update nickname", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to update nickname"), "error");
     } finally {
       setSaving(false);
     }
@@ -99,7 +102,12 @@ export const AccountCard: React.FC<AccountCardProps> = ({ account, onRefresh }) 
 
       <div className={styles.balanceSection}>
         <div className={styles.balanceLabel}>Available Balance</div>
-        <div className={styles.balance}>{formatRupees(account.balance)}</div>
+        <div className={`${styles.balance} mono-amount`}>{maskValue(formatRupees(account.balance))}</div>
+        {account.dailyLimit !== null && account.dailyLimit !== undefined && (
+          <div className={styles.limitTag}>
+            Daily Limit: <span className="mono-amount">{maskValue(formatRupees(account.dailyLimit))}</span>
+          </div>
+        )}
       </div>
 
       <div className={styles.footer}>
@@ -108,6 +116,12 @@ export const AccountCard: React.FC<AccountCardProps> = ({ account, onRefresh }) 
             Statement
             <ExternalLink size={12} />
           </Link>
+          {account.status === "ACTIVE" && (
+            <Link href={`/transfer?fromAccountId=${account._id}`} className={styles.sendLink}>
+              <Send size={12} />
+              Send
+            </Link>
+          )}
         </div>
         
         {isFrozen && (

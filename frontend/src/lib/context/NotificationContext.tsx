@@ -19,7 +19,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
-  const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const refreshNotifications = useCallback(async () => {
     if (!user) return;
@@ -38,7 +38,6 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const readNotification = useCallback(async (id: string) => {
     try {
       await markNotificationRead(id);
-      // Optimistic state update
       setNotifications((prev) =>
         prev.map((item) => (item._id === id ? { ...item, read: true } : item))
       );
@@ -48,35 +47,57 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     }
   }, []);
 
-  // Poll for notifications every 60 seconds when user is logged in
+  // Poll for notifications every 60 seconds when user is logged in and listen for manual updates
   useEffect(() => {
-    if (user) {
-      refreshNotifications();
-
-      pollTimerRef.current = setInterval(() => {
-        refreshNotifications();
-      }, 60000); // 60s
-    } else {
-      setNotifications([]);
-      setUnreadCount(0);
+    if (!user) {
       if (pollTimerRef.current) {
         clearInterval(pollTimerRef.current);
         pollTimerRef.current = null;
       }
+      return;
     }
 
-    return () => {
-      if (pollTimerRef.current) {
-        clearInterval(pollTimerRef.current);
+    let active = true;
+    const load = async () => {
+      try {
+        const data = await getNotifications({ page: 1, limit: 10 });
+        if (!active) return;
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unreadCount || 0);
+      } catch (err) {
+        console.error("Failed to load notifications", err);
       }
     };
-  }, [user, refreshNotifications]);
+
+    void load();
+
+    pollTimerRef.current = setInterval(() => {
+      void load();
+    }, 60000);
+
+    const handleSync = () => {
+      void load();
+    };
+    window.addEventListener("notifications-marked-read", handleSync);
+
+    return () => {
+      active = false;
+      window.removeEventListener("notifications-marked-read", handleSync);
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
+    };
+  }, [user]);
+
+  const visibleNotifications = user ? notifications : [];
+  const visibleUnreadCount = user ? unreadCount : 0;
 
   return (
     <NotificationContext.Provider
       value={{
-        notifications,
-        unreadCount,
+        notifications: visibleNotifications,
+        unreadCount: visibleUnreadCount,
         loading,
         refreshNotifications,
         readNotification,

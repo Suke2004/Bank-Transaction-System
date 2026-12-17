@@ -6,6 +6,7 @@ import styles from "@/components/layout/AuthLayout.module.css";
 import { Wallet } from "lucide-react";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { verifyEmail, resendOtp } from "@/lib/api/auth";
+import { getErrorMessage } from "@/lib/api/client";
 import { useAuth } from "@/lib/context/AuthContext";
 import { showToast } from "@/lib/utils/toast";
 
@@ -39,9 +40,9 @@ function RegisterOtpContent() {
 
       // Forward to dashboard which redirects to setup-pin
       router.push("/dashboard");
-    } catch (err: any) {
+    } catch (err: unknown) {
       setError(true);
-      showToast(err.message || "Invalid verification code", "error");
+      showToast(getErrorMessage(err, "Invalid verification code"), "error");
     } finally {
       setVerifying(false);
     }
@@ -52,8 +53,8 @@ function RegisterOtpContent() {
     try {
       await resendOtp({ userId, purpose: "REGISTER" });
       showToast("Verification code resent to your email", "success");
-    } catch (err: any) {
-      showToast(err.message || "Failed to resend code", "error");
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, "Failed to resend code"), "error");
     }
   };
 
