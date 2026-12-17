@@ -2,14 +2,6 @@ const mongoose = require("mongoose");
 const path = require("path");
 const fs = require("fs");
 const argon2 = require("argon2");
-async function hashPassword(plainText) {
-  return await argon2.hash(plainText, {
-    type: argon2.argon2id,
-    memoryCost: 65536,
-    timeCost: 3,
-    parallelism: 4,
-  });
-}
 // Load ENV
 const envPath = path.resolve(__dirname, ".env");
 if (fs.existsSync(envPath)) {
@@ -29,13 +21,14 @@ async function seed() {
     await mongoose.connect(process.env.MONGO_URI);
     console.log("Connected to MongoDB...");
 
-    await mongoose.connection.collection('users').deleteMany({ role: "customer" });
-    await mongoose.connection.collection('accounts').deleteMany({});
-    await mongoose.connection.collection('transactions').deleteMany({});
-    await mongoose.connection.collection('ledgers').deleteMany({});
-    await mongoose.connection.collection('transactionpins').deleteMany({});
+    await mongoose.connection.collection("users").deleteMany({
+      email: { $in: ["alice@bankledger.com", "bob@bankledger.com", "reserve@bankledger.com"] },
+    });
+    await mongoose.connection.collection("accounts").deleteMany({});
+    await mongoose.connection.collection("transactions").deleteMany({});
+    await mongoose.connection.collection("ledgers").deleteMany({});
+    await mongoose.connection.collection("transactionpins").deleteMany({});
 
-    const passwordHash = await hashPassword("Password123");
     const pinHash = await argon2.hash("123456", {
       type: argon2.argon2id,
       memoryCost: 65536,
@@ -43,103 +36,95 @@ async function seed() {
       parallelism: 4,
     });
 
-    // 1. Create Customer 1
-    const customer1 = new userModel({
+    // Pass plain password — userModel.pre("save") hashes it once with Argon2id
+    const systemUser = await userModel.create({
+      email: "reserve@bankledger.com",
+      password: "ReservePassword123",
+      name: "System Reserve",
+      role: "superAdmin",
+      systemUser: true,
+      isActive: true,
+    });
+
+    const customer1 = await userModel.create({
       email: "alice@bankledger.com",
-      password: passwordHash,
+      password: "Password123",
       name: "Alice Smith",
       role: "customer",
       isActive: true,
-      hasPin: true
     });
-    await customer1.save();
-    
-    await new TransactionPinModel({
-      user: customer1._id,
-      pinHash: pinHash
-    }).save();
 
-    // 2. Create Customer 2
-    const customer2 = new userModel({
+    await TransactionPinModel.create({
+      user: customer1._id,
+      pinHash,
+    });
+
+    const customer2 = await userModel.create({
       email: "bob@bankledger.com",
-      password: passwordHash,
+      password: "Password123",
       name: "Bob Jones",
       role: "customer",
       isActive: true,
-      hasPin: true
     });
-    await customer2.save();
-    
-    await new TransactionPinModel({
+
+    await TransactionPinModel.create({
       user: customer2._id,
-      pinHash: pinHash
-    }).save();
-
-    console.log("Created users Alice and Bob.");
-
-    // 3. Create Account for Alice
-    const acc1 = new accountModel({
-      user: customer1._id,
-      nickname: "Alice Checking"
+      pinHash,
     });
-    await acc1.save();
 
-    // 4. Create Account for Bob
-    const acc2 = new accountModel({
+    console.log("Created users System Reserve, Alice, and Bob.");
+
+    const acc1 = await accountModel.create({
+      user: customer1._id,
+      nickname: "Alice Checking",
+    });
+
+    const acc2 = await accountModel.create({
       user: customer2._id,
-      nickname: "Bob Savings"
+      nickname: "Bob Savings",
     });
-    await acc2.save();
 
-    console.log("Created accounts for Alice and Bob.");
-
-    // 5. Create System Account (for funding)
-    const systemAcc = new accountModel({
-      user: customer1._id,
-      nickname: "System Reserve",
-      status: "ACTIVE"
+    const systemAcc = await accountModel.create({
+      user: systemUser._id,
+      nickname: "System Reserve Pool",
+      status: "ACTIVE",
     });
-    await systemAcc.save();
 
-    // 6. Fund Alice's Account (50,000 INR = 5,000,000 Paise)
+    console.log("Created accounts for System Reserve, Alice, and Bob.");
+
+    // Fund Alice's Account (50,000 INR = 5,000,000 Paise)
     const amountPaise = 5000000;
-    
-    // Create transaction
-    const tx = new transactionModel({
+
+    const tx = await transactionModel.create({
       fromAccount: systemAcc._id,
       toAccount: acc1._id,
       amount: amountPaise,
       status: "COMPLETED",
-      type: "SYSTEM_DEPOSIT",
       description: "Initial funding by System Admin",
-      idempotencyKey: uuidv4()
+      idempotencyKey: uuidv4(),
     });
-    await tx.save();
 
-    // Create ledger entries
-    const l1 = new ledgerModel({
-      transaction: tx._id,
-      account: systemAcc._id,
-      type: "DEBIT",
-      amount: amountPaise,
-      balanceAfter: -amountPaise,
-      currency: "INR"
-    });
-    const l2 = new ledgerModel({
-      transaction: tx._id,
-      account: acc1._id,
-      type: "CREDIT",
-      amount: amountPaise,
-      balanceAfter: amountPaise,
-      currency: "INR"
-    });
-    await Promise.all([l1.save(), l2.save()]);
+    await Promise.all([
+      ledgerModel.create({
+        transaction: tx._id,
+        account: systemAcc._id,
+        type: "DEBIT",
+        amount: amountPaise,
+      }),
+      ledgerModel.create({
+        transaction: tx._id,
+        account: acc1._id,
+        type: "CREDIT",
+        amount: amountPaise,
+      }),
+    ]);
 
     console.log("Funded Alice's account with 50,000 INR.");
     console.log("\n=================================");
     console.log("Test Credentials:");
     console.log("Customer 1: alice@bankledger.com / Password123 / PIN: 123456");
     console.log("Customer 2: bob@bankledger.com / Password123 / PIN: 123456");
+    console.log("System Admin: reserve@bankledger.com / ReservePassword123");
     console.log("=================================\n");
     console.log("Seed successful.");
     process.exit(0);

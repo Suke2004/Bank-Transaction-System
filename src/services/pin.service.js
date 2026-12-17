@@ -1,5 +1,6 @@
 const argon2 = require("argon2");
 const transactionPinModel = require("../models/transactionPin.model");
+const { getConfigValue } = require("../utils/config");
 
 const ARGON2_CONFIG = {
   type: argon2.argon2id,
@@ -65,19 +66,25 @@ const verifyPin = async (userId, rawPin) => {
   try {
     const match = await argon2.verify(pinDoc.pinHash, rawPin);
     if (match) {
-      // Success: Reset failed attempts
-      pinDoc.failedAttempts = 0;
-      pinDoc.lockedUntil = null;
-      await pinDoc.save();
+      await transactionPinModel.updateOne(
+        { _id: pinDoc._id },
+        { $set: { failedAttempts: 0, lockedUntil: null } }
+      );
       return true;
     } else {
-      // Failure: Increment attempts
-      pinDoc.failedAttempts += 1;
-      if (pinDoc.failedAttempts >= 3) {
-        // Lock for 15 minutes
-        pinDoc.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      // Atomic increment to avoid concurrent attempt bypasses
+      const updated = await transactionPinModel.findOneAndUpdate(
+        { _id: pinDoc._id },
+        { $inc: { failedAttempts: 1 } },
+        { new: true }
+      );
+      if (updated && updated.failedAttempts >= 3) {
+        const lockoutMinutes = Number(await getConfigValue("PIN_LOCKOUT_MINUTES", 15)) || 15;
+        await transactionPinModel.updateOne(
+          { _id: pinDoc._id },
+          { $set: { lockedUntil: new Date(Date.now() + lockoutMinutes * 60 * 1000) } }
+        );
       }
-      await pinDoc.save();
       return false;
     }
   } catch (error) {

@@ -47,7 +47,7 @@ app.use(requestIdMiddleware);
 app.use(morgan("combined", { stream: { write: (msg) => logger.http(msg.trim()) } }));
 
 /* ─── Body Parsing ───────────────────────────────────────────────────────── */
-app.use(express.json({ limit: "10kb", type: "*/*" }));
+app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 app.use(cookieParser());
 

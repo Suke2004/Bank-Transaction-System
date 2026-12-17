@@ -1,25 +1,37 @@
 const nodemailer = require('nodemailer');
 const logger = require('../utils/logger');
 
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    type: 'OAuth2',
-    user: process.env.EMAIL_USER,
-    clientId: process.env.CLIENT_ID,
-    clientSecret: process.env.CLIENT_SECRET,
-    refreshToken: process.env.REFRESH_TOKEN,
-  },
-});
+const transporter = nodemailer.createTransport(
+  process.env.EMAIL_PASS
+    ? {
+        service: 'gmail',
+        auth: {
+          user: process.env.EMAIL_USER,
+          pass: process.env.EMAIL_PASS,
+        },
+      }
+    : {
+        service: 'gmail',
+        auth: {
+          type: 'OAuth2',
+          user: process.env.EMAIL_USER,
+          clientId: process.env.CLIENT_ID,
+          clientSecret: process.env.CLIENT_SECRET,
+          refreshToken: process.env.REFRESH_TOKEN,
+        },
+      }
+);
 
-// Verify the connection configuration
-transporter.verify((error) => {
-  if (error) {
-    logger.error('Error connecting to email server', { error: error.message });
-  } else {
-    logger.info('Email server is ready to send messages');
-  }
-});
+// Verify the connection configuration (skip during test runs to avoid open socket leaks)
+if (process.env.NODE_ENV !== "test" && !process.env.JEST_WORKER_ID) {
+  transporter.verify((error) => {
+    if (error) {
+      logger.error('Error connecting to email server', { error: error.message });
+    } else {
+      logger.info('Email server is ready to send messages');
+    }
+  });
+}
 
 // Function to send email
 const sendEmail = async (to, subject, text, html) => {

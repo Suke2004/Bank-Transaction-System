@@ -1,6 +1,7 @@
 const express = require("express");
 const notificationController = require("../controllers/notification.controller");
 const { authMiddleware } = require("../middleware/auth.middleware");
+const { validateObjectIdParam } = require("../middleware/validate.middleware");
 
 const router = express.Router();
 
@@ -14,6 +15,6 @@ router.get("/", notificationController.getNotifications);
 router.patch("/read", notificationController.markAllRead);
 
 /* PATCH /api/v1/notifications/:id/read - Mark a single notification read */
-router.patch("/:id/read", notificationController.markOneRead);
+router.patch("/:id/read", validateObjectIdParam("id"), notificationController.markOneRead);
 
 module.exports = router;

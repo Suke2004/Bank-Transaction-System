@@ -4,12 +4,18 @@ const { authMiddleware } = require("../middleware/auth.middleware");
 const {
   validateRegister,
   validateLogin,
-  validateOtp,
+  validateVerifyEmailOrLoginOtp,
+  validateForgotPassword,
+  validateResetPassword,
+  validateResendOtp,
+  validateSendAuthOtp,
+  validateChangePassword,
+  validateChangeName,
+  validateNotificationPrefs,
   validatePin,
   validateChangePin,
+  validateObjectIdParam,
 } = require("../middleware/validate.middleware");
-const { body } = require("express-validator");
-const { runValidation } = require("../middleware/validate.middleware"); // Wait! Does validate.middleware export runValidation? Let's check: it doesn't export runValidation, but we can write simple express-validator or just let controller handle it or define it in validate.middleware.js. Since validate.middleware.js doesn't export runValidation, we shouldn't import it. We can just use the validators from validate.middleware.js.
 
 const router = express.Router();
 
@@ -19,13 +25,13 @@ const router = express.Router();
 router.post("/register", validateRegister, authController.userRegisterController);
 
 /* POST /api/v1/auth/verify-email */
-router.post("/verify-email", validateOtp, authController.verifyEmailController);
+router.post("/verify-email", validateVerifyEmailOrLoginOtp, authController.verifyEmailController);
 
 /* POST /api/v1/auth/login */
 router.post("/login", validateLogin, authController.userLoginController);
 
 /* POST /api/v1/auth/verify-login-otp */
-router.post("/verify-login-otp", validateOtp, authController.verifyLoginOtpController);
+router.post("/verify-login-otp", validateVerifyEmailOrLoginOtp, authController.verifyLoginOtpController);
 
 /* POST /api/v1/auth/refresh */
 router.post("/refresh", authController.refreshTokenController);
@@ -34,64 +40,27 @@ router.post("/refresh", authController.refreshTokenController);
 router.post("/logout", authController.userLogoutController);
 
 /* POST /api/v1/auth/forgot-password */
-router.post(
-  "/forgot-password",
-  [
-    body("email")
-      .trim()
-      .notEmpty().withMessage("Email is required")
-      .isEmail().withMessage("Must be a valid email address"),
-  ],
-  authController.sendForgotPasswordOtpController
-);
+router.post("/forgot-password", validateForgotPassword, authController.sendForgotPasswordOtpController);
 
 /* POST /api/v1/auth/reset-password */
-router.post(
-  "/reset-password",
-  [
-    body("userId").notEmpty().withMessage("User ID is required"),
-    body("otp")
-      .notEmpty().withMessage("OTP is required")
-      .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits"),
-    body("newPassword")
-      .notEmpty().withMessage("New password is required")
-      .isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
-  ],
-  authController.resetPasswordController
-);
+router.post("/reset-password", validateResetPassword, authController.resetPasswordController);
 
-/* POST /api/v1/auth/resend-otp */
-router.post("/resend-otp", authController.resendOtpController);
+/* POST /api/v1/auth/resend-otp (public OTP purposes only) */
+router.post("/resend-otp", validateResendOtp, authController.resendOtpController);
 
 /* ─── PROTECTED ROUTES (Requires Auth) ───────────────────────────────── */
+
+/* POST /api/v1/auth/send-otp (authenticated OTP purposes only) */
+router.post("/send-otp", authMiddleware, validateSendAuthOtp, authController.sendAuthOtpController);
 
 /* GET /api/v1/auth/me */
 router.get("/me", authMiddleware, authController.getMeController);
 
 /* PATCH /api/v1/auth/change-password */
-router.patch(
-  "/change-password",
-  authMiddleware,
-  [
-    body("currentPassword").notEmpty().withMessage("Current password is required"),
-    body("newPassword")
-      .notEmpty().withMessage("New password is required")
-      .isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
-    body("otp").notEmpty().withMessage("OTP is required"),
-  ],
-  authController.changePasswordController
-);
+router.patch("/change-password", authMiddleware, validateChangePassword, authController.changePasswordController);
 
 /* PATCH /api/v1/auth/change-name */
-router.patch(
-  "/change-name",
-  authMiddleware,
-  [
-    body("name").trim().notEmpty().withMessage("Name is required"),
-    body("password").notEmpty().withMessage("Password is required"),
-  ],
-  authController.changeNameController
-);
+router.patch("/change-name", authMiddleware, validateChangeName, authController.changeNameController);
 
 /* POST /api/v1/auth/pin/setup */
 router.post("/pin/setup", authMiddleware, validatePin, authController.setupPinController);
@@ -109,12 +78,12 @@ router.post("/pin/send-otp", authMiddleware, authController.sendPinChangeOtpCont
 router.get("/sessions", authMiddleware, authController.listSessionsController);
 
 /* DELETE /api/v1/auth/sessions/:id */
-router.delete("/sessions/:id", authMiddleware, authController.revokeSessionController);
+router.delete("/sessions/:id", authMiddleware, validateObjectIdParam("id"), authController.revokeSessionController);
 
 /* DELETE /api/v1/auth/sessions */
 router.delete("/sessions", authMiddleware, authController.revokeAllSessionsController);
 
 /* PATCH /api/v1/auth/notifications */
-router.patch("/notifications", authMiddleware, authController.updateNotificationPrefsController);
+router.patch("/notifications", authMiddleware, validateNotificationPrefs, authController.updateNotificationPrefsController);
 
 module.exports = router;

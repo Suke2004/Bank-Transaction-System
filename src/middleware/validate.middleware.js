@@ -38,6 +38,17 @@ const isObjectId = (value) => {
 };
 
 /**
+ * Reusable param ObjectId validator factory.
+ */
+const validateObjectIdParam = (paramName = "id") => [
+  param(paramName)
+    .notEmpty()
+    .withMessage(`${paramName} is required`)
+    .custom(isObjectId),
+  runValidation,
+];
+
+/**
  * After validating amount as a positive float (rupees),
  * convert it to integer paise in req.body for downstream use.
  */
@@ -48,21 +59,31 @@ const convertAmountToPaise = (req, res, next) => {
   next();
 };
 
+const PUBLIC_OTP_PURPOSES = ["LOGIN", "REGISTER", "FORGOT_PASSWORD"];
+const AUTH_OTP_PURPOSES = [
+  "CHANGE_PASSWORD",
+  "CHANGE_PIN",
+  "ADD_BENEFICIARY",
+  "CLOSE_ACCOUNT",
+  "HIGH_VALUE_TRANSFER",
+];
+const ALL_OTP_PURPOSES = [...PUBLIC_OTP_PURPOSES, ...AUTH_OTP_PURPOSES];
+
 /* ─── Auth ────────────────────────────────────────────────────────────── */
 
 const validateRegister = [
   body("email")
     .trim()
+    .toLowerCase()
     .notEmpty().withMessage("Email is required")
-    .isEmail().withMessage("Must be a valid email address")
-    .normalizeEmail(),
+    .isEmail().withMessage("Must be a valid email address"),
   body("name")
     .trim()
     .notEmpty().withMessage("Name is required")
     .isLength({ min: 2, max: 100 }).withMessage("Name must be between 2 and 100 characters"),
   body("password")
     .notEmpty().withMessage("Password is required")
-    .isLength({ min: 6 }).withMessage("Password must be at least 6 characters")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
     .matches(/\d/).withMessage("Password must contain at least one number"),
   runValidation,
 ];
@@ -70,11 +91,105 @@ const validateRegister = [
 const validateLogin = [
   body("email")
     .trim()
+    .toLowerCase()
     .notEmpty().withMessage("Email is required")
-    .isEmail().withMessage("Must be a valid email address")
-    .normalizeEmail(),
+    .isEmail().withMessage("Must be a valid email address"),
   body("password")
     .notEmpty().withMessage("Password is required"),
+  runValidation,
+];
+
+const validateVerifyEmailOrLoginOtp = [
+  body("userId")
+    .notEmpty().withMessage("User ID is required")
+    .custom(isObjectId),
+  body("otp")
+    .notEmpty().withMessage("OTP is required")
+    .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits")
+    .isNumeric().withMessage("OTP must contain only numbers"),
+  body("purpose")
+    .optional()
+    .isIn(ALL_OTP_PURPOSES).withMessage("Invalid OTP purpose"),
+  runValidation,
+];
+
+const validateForgotPassword = [
+  body("email")
+    .trim()
+    .toLowerCase()
+    .notEmpty().withMessage("Email is required")
+    .isEmail().withMessage("Must be a valid email address"),
+  runValidation,
+];
+
+const validateResetPassword = [
+  body("userId").optional().custom(isObjectId),
+  body("email").optional().trim().toLowerCase().isEmail().withMessage("Must be a valid email address"),
+  body().custom((_, { req }) => {
+    if (!req.body.userId && !req.body.email) {
+      throw new Error("Either email or userId is required");
+    }
+    return true;
+  }),
+  body("otp")
+    .notEmpty().withMessage("OTP is required")
+    .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits")
+    .isNumeric().withMessage("OTP must contain only numbers"),
+  body("newPassword")
+    .notEmpty().withMessage("New password is required")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
+    .matches(/\d/).withMessage("Password must contain at least one number"),
+  runValidation,
+];
+
+const validateResendOtp = [
+  body("purpose")
+    .notEmpty().withMessage("Purpose is required")
+    .isIn(PUBLIC_OTP_PURPOSES).withMessage("Invalid public OTP purpose"),
+  body("userId").optional().custom(isObjectId),
+  body("email").optional().trim().toLowerCase().isEmail().withMessage("Must be a valid email address"),
+  body().custom((_, { req }) => {
+    if (!req.body.userId && !req.body.email) {
+      throw new Error("Either userId or email is required");
+    }
+    return true;
+  }),
+  runValidation,
+];
+
+const validateSendAuthOtp = [
+  body("purpose")
+    .notEmpty().withMessage("Purpose is required")
+    .isIn(AUTH_OTP_PURPOSES).withMessage("Invalid OTP purpose"),
+  runValidation,
+];
+
+const validateChangePassword = [
+  body("currentPassword").notEmpty().withMessage("Current password is required"),
+  body("newPassword")
+    .notEmpty().withMessage("New password is required")
+    .isLength({ min: 8 }).withMessage("Password must be at least 8 characters")
+    .matches(/\d/).withMessage("Password must contain at least one number"),
+  body("otp")
+    .notEmpty().withMessage("OTP is required")
+    .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits")
+    .isNumeric().withMessage("OTP must contain only numbers"),
+  runValidation,
+];
+
+const validateChangeName = [
+  body("name")
+    .trim()
+    .notEmpty().withMessage("Name is required")
+    .isLength({ min: 2, max: 100 }).withMessage("Name must be between 2 and 100 characters"),
+  body("password").notEmpty().withMessage("Password is required"),
+  runValidation,
+];
+
+const validateNotificationPrefs = [
+  body("emailOnLogin").optional().isBoolean().withMessage("emailOnLogin must be boolean"),
+  body("emailOnTransaction").optional().isBoolean().withMessage("emailOnTransaction must be boolean"),
+  body("emailOnSuspicious").optional().isBoolean().withMessage("emailOnSuspicious must be boolean"),
   runValidation,
 ];
 
@@ -124,7 +239,7 @@ const validateCreateTransaction = [
     .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits")
     .isNumeric().withMessage("OTP must contain only numbers"),
   runValidation,
-  convertAmountToPaise,  // runs only if validation passes
+  convertAmountToPaise,
 ];
 
 const validateInitialFunds = [
@@ -142,21 +257,10 @@ const validateInitialFunds = [
 
 /* ─── Params ──────────────────────────────────────────────────────────── */
 
-const validateAccountId = [
-  param("accountId")
-    .notEmpty().withMessage("accountId param is required")
-    .custom(isObjectId),
-  runValidation,
-];
+const validateAccountId = validateObjectIdParam("accountId");
+const validateTransactionId = validateObjectIdParam("id");
 
-const validateTransactionId = [
-  param("id")
-    .notEmpty().withMessage("Transaction ID is required")
-    .custom(isObjectId),
-  runValidation,
-];
-
-/* ─── New Security / Feature Validators ──────────────────────────────── */
+/* ─── Security / Feature Validators ───────────────────────────────────── */
 
 const validateOtp = [
   body("otp")
@@ -165,16 +269,7 @@ const validateOtp = [
     .isNumeric().withMessage("OTP must contain only numbers"),
   body("purpose")
     .notEmpty().withMessage("Purpose is required")
-    .isIn([
-      "LOGIN",
-      "REGISTER",
-      "FORGOT_PASSWORD",
-      "CHANGE_PASSWORD",
-      "CHANGE_PIN",
-      "ADD_BENEFICIARY",
-      "CLOSE_ACCOUNT",
-      "HIGH_VALUE_TRANSFER",
-    ]).withMessage("Invalid OTP purpose"),
+    .isIn(ALL_OTP_PURPOSES).withMessage("Invalid OTP purpose"),
   runValidation,
 ];
 
@@ -195,6 +290,10 @@ const validateChangePin = [
     .notEmpty().withMessage("New PIN is required")
     .isLength({ min: 6, max: 6 }).withMessage("New PIN must be exactly 6 digits")
     .isNumeric().withMessage("New PIN must contain only numbers"),
+  body("otp")
+    .notEmpty().withMessage("OTP is required")
+    .isLength({ min: 6, max: 6 }).withMessage("OTP must be exactly 6 digits")
+    .isNumeric().withMessage("OTP must contain only numbers"),
   runValidation,
 ];
 
@@ -237,18 +336,72 @@ const validateDateRange = [
   runValidation,
 ];
 
+/* ─── Admin Validators ────────────────────────────────────────────────── */
+
+const validateReason = [
+  body("reason")
+    .trim()
+    .notEmpty().withMessage("Reason is required")
+    .isLength({ max: 500 }).withMessage("Reason cannot exceed 500 characters"),
+  runValidation,
+];
+
+const validateChangeRole = [
+  body("role")
+    .notEmpty().withMessage("Role is required")
+    .isIn(["customer", "teller", "manager", "admin", "superAdmin"]).withMessage("Invalid role value"),
+  runValidation,
+];
+
+const validateAccountLimit = [
+  body("dailyLimit").custom((value) => {
+    if (value === null) return true;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+      throw new Error("dailyLimit must be a non-negative number or null");
+    }
+    return true;
+  }),
+  runValidation,
+];
+
+const validateFundAccount = [
+  body("amount")
+    .notEmpty().withMessage("amount is required")
+    .isFloat({ gt: 0 }).withMessage("Funding amount must be greater than 0")
+    .custom((value) => {
+      if (!/^\d+(\.\d{1,2})?$/.test(String(value))) {
+        throw new Error("amount must have at most 2 decimal places");
+      }
+      return true;
+    })
+    .toFloat(),
+  runValidation,
+];
+
 const validateSystemConfig = [
   body("key")
     .trim()
     .notEmpty().withMessage("Config key is required"),
   body("value")
-    .notEmpty().withMessage("Config value is required"),
+    .custom((val) => val !== undefined && val !== null && val !== "")
+    .withMessage("Config value is required"),
   runValidation,
 ];
 
 module.exports = {
+  runValidation,
+  isObjectId,
+  validateObjectIdParam,
   validateRegister,
   validateLogin,
+  validateVerifyEmailOrLoginOtp,
+  validateForgotPassword,
+  validateResetPassword,
+  validateResendOtp,
+  validateSendAuthOtp,
+  validateChangePassword,
+  validateChangeName,
+  validateNotificationPrefs,
   validateCreateTransaction,
   validateInitialFunds,
   validateAccountId,
@@ -259,5 +412,9 @@ module.exports = {
   validateBeneficiary,
   validateAccountNickname,
   validateDateRange,
+  validateReason,
+  validateChangeRole,
+  validateAccountLimit,
+  validateFundAccount,
   validateSystemConfig,
 };

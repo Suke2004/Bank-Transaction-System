@@ -5,6 +5,7 @@ const {
   validateBeneficiary,
   validateOtp,
   validatePin,
+  validateObjectIdParam,
 } = require("../middleware/validate.middleware");
 
 const router = express.Router();
@@ -29,6 +30,6 @@ router.post(
 );
 
 /* DELETE /api/v1/beneficiaries/:id - Delete payee (needs PIN) */
-router.delete("/:id", validatePin, beneficiaryController.deleteBeneficiary);
+router.delete("/:id", validateObjectIdParam("id"), validatePin, beneficiaryController.deleteBeneficiary);
 
 module.exports = router;

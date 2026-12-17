@@ -13,9 +13,20 @@ const getMonthlyAnalytics = async (userId, year, month) => {
 
   if (accountIds.length === 0) {
     return {
+      year,
+      month,
       totalCredit: 0,
       totalDebit: 0,
       netSavings: 0,
+      creditCount: 0,
+      debitCount: 0,
+      weeklyBreakdown: [
+        { week: "Week 1", credit: 0, debit: 0 },
+        { week: "Week 2", credit: 0, debit: 0 },
+        { week: "Week 3", credit: 0, debit: 0 },
+        { week: "Week 4", credit: 0, debit: 0 },
+        { week: "Week 5", credit: 0, debit: 0 },
+      ],
       accountBreakdown: [],
     };
   }
@@ -88,6 +99,48 @@ const getMonthlyAnalytics = async (userId, year, month) => {
     },
   ]);
 
+  // 5. Aggregate weekly breakdown (days 1-7 -> Week 1, ..., 29+ -> Week 5)
+  const weeklyEntries = await ledgerModel.aggregate([
+    {
+      $match: {
+        account: { $in: accountIds },
+        createdAt: { $gte: start, $lt: end },
+      },
+    },
+    {
+      $project: {
+        type: 1,
+        amount: 1,
+        weekIndex: {
+          $min: [
+            4,
+            { $floor: { $divide: [{ $subtract: [{ $dayOfMonth: "$createdAt" }, 1] }, 7] } },
+          ],
+        },
+      },
+    },
+    {
+      $group: {
+        _id: "$weekIndex",
+        credit: {
+          $sum: { $cond: [{ $eq: ["$type", "CREDIT"] }, "$amount", 0] },
+        },
+        debit: {
+          $sum: { $cond: [{ $eq: ["$type", "DEBIT"] }, "$amount", 0] },
+        },
+      },
+    },
+  ]);
+
+  const weeklyBreakdown = Array.from({ length: 5 }, (_, idx) => {
+    const found = weeklyEntries.find((w) => w._id === idx);
+    return {
+      week: `Week ${idx + 1}`,
+      credit: found ? found.credit : 0,
+      debit: found ? found.debit : 0,
+    };
+  });
+
   // Map account nicknames and metadata
   const breakdownWithMeta = accounts.map((acc) => {
     const stats = accountBreakdown.find((b) => b._id.toString() === acc._id.toString()) || { credit: 0, debit: 0 };
@@ -109,6 +162,7 @@ const getMonthlyAnalytics = async (userId, year, month) => {
     netSavings: totalCredit - totalDebit,
     creditCount,
     debitCount,
+    weeklyBreakdown,
     accountBreakdown: breakdownWithMeta,
   };
 };

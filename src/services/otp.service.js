@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const otpModel = require("../models/otp.model");
 const userModel = require("../models/user.model");
 const emailService = require("./email.service");
+const { getConfigValue } = require("../utils/config");
 
 // Hash helper using SHA-256
 const hashOtp = (otp) => {
@@ -13,15 +14,15 @@ const hashOtp = (otp) => {
  * hashes the new OTP, stores it in the database, and returns the raw OTP.
  */
 const generateAndStoreOtp = async (userId, purpose) => {
-  // Generate 6-digit code
-  const rawOtp = crypto.randomInt(100000, 999999).toString();
+  // Generate 6-digit code (100000 to 999999 inclusive)
+  const rawOtp = crypto.randomInt(100000, 1000000).toString();
   const otpHash = hashOtp(rawOtp);
 
   // Delete previous active OTPs for the user and purpose to prevent token pile-up
   await otpModel.deleteMany({ user: userId, purpose });
 
-  // Default TTL is 10 minutes
-  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+  const expiryMinutes = Number(await getConfigValue("OTP_EXPIRY_MINUTES", 10)) || 10;
+  const expiresAt = new Date(Date.now() + expiryMinutes * 60 * 1000);
 
   await otpModel.create({
     user: userId,
@@ -37,36 +38,40 @@ const generateAndStoreOtp = async (userId, purpose) => {
 
 /**
  * Verifies the raw OTP against the hashed value in the database.
- * Increments attempts. Returns boolean.
+ * Atomically increments attempts to prevent concurrent brute-force races.
+ * Returns boolean.
  */
 const verifyOtp = async (userId, purpose, rawOtp) => {
   if (!rawOtp) return false;
 
-  const otpDoc = await otpModel.findOne({
-    user: userId,
-    purpose,
-    used: false,
-    expiresAt: { $gt: new Date() },
-  });
+  const now = new Date();
+  const otpDoc = await otpModel.findOneAndUpdate(
+    {
+      user: userId,
+      purpose,
+      used: false,
+      expiresAt: { $gt: now },
+      attempts: { $lt: 3 },
+    },
+    { $inc: { attempts: 1 } },
+    { new: true }
+  );
 
   if (!otpDoc) return false;
 
-  // Increment attempts
-  otpDoc.attempts += 1;
-  await otpDoc.save();
-
-  if (otpDoc.attempts > 3) {
-    // Too many attempts, invalidating
-    otpDoc.used = true; // effectively invalidates it
-    await otpDoc.save();
-    return false;
-  }
-
   const matches = otpDoc.otpHash === hashOtp(rawOtp);
   if (matches) {
-    otpDoc.used = true;
-    await otpDoc.save();
-    return true;
+    const claimed = await otpModel.findOneAndUpdate(
+      { _id: otpDoc._id, used: false },
+      { $set: { used: true } },
+      { new: true }
+    );
+    return Boolean(claimed);
+  }
+
+  // Invalidate immediately on the 3rd failed attempt
+  if (otpDoc.attempts >= 3) {
+    await otpModel.updateOne({ _id: otpDoc._id }, { $set: { used: true } });
   }
 
   return false;
@@ -80,7 +85,9 @@ const sendOtpEmail = async (userId, purpose) => {
   if (!user) throw new Error("User not found");
 
   const rawOtp = await generateAndStoreOtp(userId, purpose);
-  console.log(`\n🔑 [DEV FALLBACK] OTP sent to ${user.email} for ${purpose}: ${rawOtp}\n`);
+  if (process.env.NODE_ENV === "development") {
+    console.log(`\n🔑 [DEV FALLBACK] OTP sent to ${user.email} for ${purpose}: ${rawOtp}\n`);
+  }
   await emailService.sendOtpEmail(user.email, user.name, rawOtp, purpose);
 };
 

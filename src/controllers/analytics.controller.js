@@ -12,7 +12,10 @@ const getMonthlyAnalytics = asyncHandler(async (req, res) => {
   const year = parseInt(req.query.year) || now.getFullYear();
   const month = parseInt(req.query.month) || (now.getMonth() + 1); // 1-indexed
 
-  if (month < 1 || month > 12) {
+  if (isNaN(year) || year < 2000 || year > 2100) {
+    return res.status(400).json({ message: "Year must be between 2000 and 2100" });
+  }
+  if (isNaN(month) || month < 1 || month > 12) {
     return res.status(400).json({ message: "Month must be between 1 and 12" });
   }
 
@@ -25,8 +28,13 @@ const getMonthlyAnalytics = asyncHandler(async (req, res) => {
     totalCredit: paiseToRupees(rawAnalytics.totalCredit),
     totalDebit: paiseToRupees(rawAnalytics.totalDebit),
     netSavings: paiseToRupees(rawAnalytics.netSavings),
-    creditCount: rawAnalytics.creditCount,
-    debitCount: rawAnalytics.debitCount,
+    creditCount: rawAnalytics.creditCount || 0,
+    debitCount: rawAnalytics.debitCount || 0,
+    weeklyBreakdown: (rawAnalytics.weeklyBreakdown || []).map((w) => ({
+      week: w.week,
+      credit: paiseToRupees(w.credit),
+      debit: paiseToRupees(w.debit),
+    })),
     accountBreakdown: rawAnalytics.accountBreakdown.map((item) => ({
       ...item,
       credit: paiseToRupees(item.credit),
@@ -44,7 +52,8 @@ const getMonthlyAnalytics = asyncHandler(async (req, res) => {
  */
 const getTrend = asyncHandler(async (req, res) => {
   const userId = req.user._id;
-  const limit = parseInt(req.query.months) || 6; // default 6 months
+  const parsed = parseInt(req.query.months, 10);
+  const limit = Math.min(24, Math.max(1, Number.isFinite(parsed) ? parsed : 6));
 
   const rawTrend = await analyticsService.getTrend(userId, limit);
 

@@ -12,6 +12,7 @@ const otpModel = require("../models/otp.model");
 const asyncHandler = require("../utils/asyncHandler");
 const logAudit = require("../utils/audit");
 const logger = require("../utils/logger");
+const { getConfigValue } = require("../utils/config");
 
 const ACCESS_TOKEN_EXPIRY = "15m";
 const REFRESH_TOKEN_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000; // 7 days in ms
@@ -122,6 +123,10 @@ const verifyEmailController = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "User not found" });
   }
 
+  if (user.isActive) {
+    return res.status(400).json({ message: "Email is already verified" });
+  }
+
   const isValid = await otpService.verifyOtp(userId, "REGISTER", otp);
   if (!isValid) {
     return res.status(401).json({ message: "Invalid or expired registration OTP" });
@@ -169,23 +174,34 @@ const userLoginController = asyncHandler(async (req, res) => {
 
   const isValidPassword = await user.comparePassword(password);
   if (!isValidPassword) {
-    // Increment login attempts
-    user.loginAttempts += 1;
-    if (user.loginAttempts >= 5) {
-      user.lockedUntil = new Date(Date.now() + 30 * 60 * 1000); // 30 minutes lockout
-      await user.save();
+    const updatedUser = await userModel.findOneAndUpdate(
+      { _id: user._id },
+      { $inc: { loginAttempts: 1 } },
+      { new: true }
+    );
+
+    if (updatedUser && updatedUser.loginAttempts >= 5) {
+      const lockoutMinutes = Number(await getConfigValue("LOGIN_LOCKOUT_MINUTES", 30)) || 30;
+      await userModel.updateOne(
+        { _id: user._id },
+        { $set: { lockedUntil: new Date(Date.now() + lockoutMinutes * 60 * 1000) } }
+      );
 
       logAudit(req, "ACCOUNT_LOCKED_OUT", { userId: user._id, email: user.email });
-      
-      // Send lock notification in-app & email
-      notificationService.createNotification(user._id, "ACCOUNT_LOCKED", "Account Locked", "Your account has been locked for 30 minutes due to multiple failed login attempts.", { lockMinutes: 30 });
-      
+
+      notificationService.createNotification(
+        user._id,
+        "ACCOUNT_LOCKED",
+        "Account Locked",
+        `Your account has been locked for ${lockoutMinutes} minutes due to multiple failed login attempts.`,
+        { lockMinutes: lockoutMinutes }
+      );
+
       return res.status(423).json({
-        message: "Account locked due to 5 failed attempts. Please try again in 30 minutes.",
+        message: `Account locked due to 5 failed attempts. Please try again in ${lockoutMinutes} minutes.`,
       });
     }
 
-    await user.save();
     return res.status(401).json({ message: "Email or password is INVALID" });
   }
 
@@ -267,6 +283,7 @@ const getMeController = asyncHandler(async (req, res) => {
       email: user.email,
       name: user.name,
       role: user.role,
+      createdAt: user.createdAt,
       notificationPreferences: user.notificationPreferences,
     },
     hasPinSetup: !!pinDoc,
@@ -321,17 +338,25 @@ const refreshTokenController = asyncHandler(async (req, res) => {
 const userLogoutController = asyncHandler(async (req, res) => {
   const accessToken = req.cookies.token || req.headers.authorization?.split(" ")[1];
   const rawRefreshToken = req.cookies.refreshToken;
+  let logoutUserId = req.user?._id || null;
 
   if (accessToken) {
+    const decoded = jwt.decode(accessToken);
+    if (!logoutUserId && decoded?.userId) {
+      logoutUserId = decoded.userId;
+    }
     await tokenBlackListModel.create({ token: accessToken }).catch(() => {});
   }
 
   if (rawRefreshToken) {
     const tokenHash = crypto.createHash("sha256").update(rawRefreshToken).digest("hex");
-    await RefreshTokenModel.deleteOne({ tokenHash });
+    const deleted = await RefreshTokenModel.findOneAndDelete({ tokenHash });
+    if (!logoutUserId && deleted?.user) {
+      logoutUserId = deleted.user;
+    }
   }
 
-  logAudit(req, "USER_LOGOUT", { userId: req.user?._id });
+  logAudit(req, "USER_LOGOUT", { userId: logoutUserId });
 
   res.clearCookie("token", ACCESS_COOKIE_OPTIONS);
   res.clearCookie("refreshToken", REFRESH_COOKIE_OPTIONS);
@@ -346,17 +371,20 @@ const changePasswordController = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword, otp } = req.body;
   const userId = req.user._id;
 
-  // 1. Verify OTP for password change
-  const isValidOtp = await otpService.verifyOtp(userId, "CHANGE_PASSWORD", otp);
-  if (!isValidOtp) {
-    return res.status(401).json({ message: "Invalid or expired OTP for password change" });
-  }
-
-  // 2. Fetch user with password select
+  // 1. Verify current password BEFORE consuming OTP
   const user = await userModel.findById(userId).select("+password");
+  if (!user) {
+    return res.status(404).json({ message: "User not found" });
+  }
   const isMatch = await user.comparePassword(currentPassword);
   if (!isMatch) {
     return res.status(400).json({ message: "Incorrect current password" });
+  }
+
+  // 2. Verify OTP for password change
+  const isValidOtp = await otpService.verifyOtp(userId, "CHANGE_PASSWORD", otp);
+  if (!isValidOtp) {
+    return res.status(401).json({ message: "Invalid or expired OTP for password change" });
   }
 
   // 3. Update password
@@ -365,8 +393,7 @@ const changePasswordController = asyncHandler(async (req, res) => {
 
   logAudit(req, "USER_PASSWORD_CHANGED", { userId });
 
-  // Revoke all active sessions except current if required
-  // For safety, let's keep current and delete others
+  // Revoke all other sessions
   const rawRefreshToken = req.cookies.refreshToken;
   let tokenHash = "";
   if (rawRefreshToken) {
@@ -410,20 +437,14 @@ const sendForgotPasswordOtpController = asyncHandler(async (req, res) => {
   const { email } = req.body;
 
   const user = await userModel.findOne({ email });
-  if (!user) {
-    // Don't leak whether user exists or not, standard security practice
-    return res.status(200).json({
-      message: "If email exists in our system, an OTP has been sent.",
-    });
+  if (user) {
+    await otpService.sendOtpEmail(user._id, "FORGOT_PASSWORD");
+    logAudit(req, "FORGOT_PASSWORD_REQUESTED", { userId: user._id, email });
   }
 
-  await otpService.sendOtpEmail(user._id, "FORGOT_PASSWORD");
-
-  logAudit(req, "FORGOT_PASSWORD_REQUESTED", { userId: user._id, email });
-
+  // Uniform response prevents user enumeration and never exposes userId
   res.status(200).json({
-    message: "OTP sent to your email address.",
-    userId: user._id,
+    message: "If an account with that email exists, an OTP has been sent.",
   });
 });
 
@@ -431,14 +452,17 @@ const sendForgotPasswordOtpController = asyncHandler(async (req, res) => {
  * POST /api/v1/auth/reset-password
  */
 const resetPasswordController = asyncHandler(async (req, res) => {
-  const { userId, otp, newPassword } = req.body;
+  const { userId, email, otp, newPassword } = req.body;
 
-  const user = await userModel.findById(userId);
+  const user = userId
+    ? await userModel.findById(userId)
+    : await userModel.findOne({ email });
+
   if (!user) {
-    return res.status(404).json({ message: "User not found" });
+    return res.status(401).json({ message: "Invalid or expired reset OTP" });
   }
 
-  const isValid = await otpService.verifyOtp(userId, "FORGOT_PASSWORD", otp);
+  const isValid = await otpService.verifyOtp(user._id, "FORGOT_PASSWORD", otp);
   if (!isValid) {
     return res.status(401).json({ message: "Invalid or expired reset OTP" });
   }
@@ -448,41 +472,61 @@ const resetPasswordController = asyncHandler(async (req, res) => {
   user.lockedUntil = null;
   await user.save();
 
-  logAudit(req, "USER_PASSWORD_RESET_SUCCESS", { userId });
+  logAudit(req, "USER_PASSWORD_RESET_SUCCESS", { userId: user._id });
 
   // Revoke all sessions on password reset
-  await RefreshTokenModel.deleteMany({ user: userId });
+  await RefreshTokenModel.deleteMany({ user: user._id });
 
   res.status(200).json({ message: "Password has been reset successfully. Please log in." });
 });
 
 /**
- * POST /api/v1/auth/resend-otp
+ * POST /api/v1/auth/resend-otp (public flows: REGISTER, LOGIN, FORGOT_PASSWORD)
  */
 const resendOtpController = asyncHandler(async (req, res) => {
-  const { userId, purpose } = req.body;
-  const targetUserId = userId || req.user?._id;
+  const { userId, email, purpose } = req.body;
 
-  if (!targetUserId) {
-    return res.status(400).json({ message: "User ID is required" });
-  }
+  const user = userId
+    ? await userModel.findById(userId)
+    : await userModel.findOne({ email });
 
-  const user = await userModel.findById(targetUserId);
   if (!user) {
+    if (purpose === "FORGOT_PASSWORD") {
+      return res.status(200).json({ message: "If an account exists, an OTP has been resent." });
+    }
     return res.status(404).json({ message: "User not found" });
   }
 
   // 60-second cooldown check
-  const lastOtp = await otpModel.findOne({ user: targetUserId, purpose }).sort({ createdAt: -1 });
+  const lastOtp = await otpModel.findOne({ user: user._id, purpose }).sort({ createdAt: -1 });
   if (lastOtp && Date.now() - new Date(lastOtp.createdAt).getTime() < 60 * 1000) {
     return res.status(429).json({ message: "Please wait 60 seconds before requesting another OTP" });
   }
 
-  await otpService.sendOtpEmail(targetUserId, purpose);
+  await otpService.sendOtpEmail(user._id, purpose);
 
-  logAudit(req, "OTP_RESENT", { userId: targetUserId, purpose });
+  logAudit(req, "OTP_RESENT", { userId: user._id, purpose });
 
   res.status(200).json({ message: "OTP resent successfully." });
+});
+
+/**
+ * POST /api/v1/auth/send-otp (authenticated flows: CHANGE_PASSWORD, CHANGE_PIN, ADD_BENEFICIARY, CLOSE_ACCOUNT, HIGH_VALUE_TRANSFER)
+ */
+const sendAuthOtpController = asyncHandler(async (req, res) => {
+  const { purpose } = req.body;
+  const userId = req.user._id;
+
+  const lastOtp = await otpModel.findOne({ user: userId, purpose }).sort({ createdAt: -1 });
+  if (lastOtp && Date.now() - new Date(lastOtp.createdAt).getTime() < 60 * 1000) {
+    return res.status(429).json({ message: "Please wait 60 seconds before requesting another OTP" });
+  }
+
+  await otpService.sendOtpEmail(userId, purpose);
+
+  logAudit(req, "OTP_SENT", { userId, purpose });
+
+  res.status(200).json({ message: "Verification OTP sent to your registered email." });
 });
 
 /* ─── TRANSACTION PIN ENDPOINTS ─────────────────────────────────────── */
@@ -529,14 +573,20 @@ const changePinController = asyncHandler(async (req, res) => {
   const { currentPin, newPin, otp } = req.body;
   const userId = req.user._id;
 
-  // 1. Verify OTP
+  // 1. Verify current PIN first so a wrong PIN doesn't burn the OTP
+  const isCurrentPinValid = await pinService.verifyPin(userId, currentPin);
+  if (!isCurrentPinValid) {
+    return res.status(400).json({ message: "Incorrect current transaction PIN" });
+  }
+
+  // 2. Verify OTP
   const isValidOtp = await otpService.verifyOtp(userId, "CHANGE_PIN", otp);
   if (!isValidOtp) {
     return res.status(401).json({ message: "Invalid or expired OTP for PIN change" });
   }
 
-  // 2. Change PIN (validates current PIN)
-  await pinService.changePin(userId, currentPin, newPin);
+  // 3. Persist new PIN
+  await pinService.setupPin(userId, newPin);
 
   logAudit(req, "PIN_CHANGED_SUCCESS", { userId });
 
@@ -648,6 +698,7 @@ module.exports = {
   sendForgotPasswordOtpController,
   resetPasswordController,
   resendOtpController,
+  sendAuthOtpController,
   setupPinController,
   verifyPinController,
   changePinController,

@@ -36,7 +36,6 @@ function connectToDB() {
 
   return mongoose.connect(uri, {
     serverSelectionTimeoutMS: 10000,
-    family: 4,
   }).then(async (conn) => {
     await seedDefaultConfig();
     return conn;

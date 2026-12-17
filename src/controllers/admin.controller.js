@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const userModel = require("../models/user.model");
 const accountModel = require("../models/account.model");
 const transactionModel = require("../models/transaction.model");
@@ -13,6 +14,8 @@ const logAudit = require("../utils/audit");
 const logger = require("../utils/logger");
 const os = require("os");
 const { paiseToRupees, rupeesToPaise } = require("../utils/currency");
+const { serializeTransaction, serializeAccount } = require("../utils/serializers");
+const { escapeRegex } = require("../utils/regex");
 
 /* ─── 1. USER MANAGEMENT ────────────────────────────────────────────── */
 
@@ -22,22 +25,30 @@ const { paiseToRupees, rupeesToPaise } = require("../utils/currency");
  */
 const searchUsers = asyncHandler(async (req, res) => {
   const { search, page = 1, limit = 20 } = req.query;
-  const pageNum = Math.max(1, parseInt(page));
-  const limitNum = Math.min(50, Math.max(1, parseInt(limit)));
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
 
   let query = {};
   if (search) {
-    query = {
-      $or: [
-        { name: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-      ],
-    };
+    const safeSearch = escapeRegex(search.trim());
+    const orClauses = [
+      { name: { $regex: safeSearch, $options: "i" } },
+      { email: { $regex: safeSearch, $options: "i" } },
+    ];
+    if (mongoose.Types.ObjectId.isValid(search.trim())) {
+      orClauses.push({ _id: search.trim() });
+    }
+    query = { $or: orClauses };
   }
 
   const [users, total] = await Promise.all([
-    userModel.find(query).skip(skip).limit(limitNum).lean(),
+    userModel
+      .find(query)
+      .select("_id name email role isActive suspendedAt suspendReason createdAt")
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
     userModel.countDocuments(query),
   ]);
 
@@ -59,20 +70,15 @@ const getUserDetail = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "User not found" });
   }
 
-  const [accounts, sessions] = await Promise.all([
+  const [accounts, sessions, auditLogs] = await Promise.all([
     accountModel.find({ user: userId }).lean(),
     RefreshTokenModel.find({ user: userId }).select("_id deviceInfo ipAddress lastUsedAt createdAt").lean(),
+    AuditLogModel.find({ userId }).sort({ createdAt: -1 }).limit(20).lean(),
   ]);
 
-  // Fetch balances for accounts
-  const accountsWithBalances = await Promise.all(
-    accounts.map(async (acc) => {
-      const balancePaise = await accountModel.findById(acc._id).then((a) => a.getBalance());
-      return {
-        ...acc,
-        balance: paiseToRupees(balancePaise),
-      };
-    }),
+  const balanceMap = await accountModel.getBalancesMap(accounts.map((a) => a._id));
+  const accountsWithBalances = accounts.map((acc) =>
+    serializeAccount(acc, balanceMap.get(acc._id.toString()) || 0)
   );
 
   res.status(200).json({
@@ -90,12 +96,13 @@ const getUserDetail = asyncHandler(async (req, res) => {
     },
     accounts: accountsWithBalances,
     sessions,
+    auditLogs,
   });
 });
 
 /**
  * PATCH /api/v1/admin/users/:id/suspend
- * Suspends a user account. Min privilege: admin.
+ * Suspends a user account and freezes active ledgers. Min privilege: admin.
  */
 const suspendUser = asyncHandler(async (req, res) => {
   const userId = req.params.id;
@@ -115,8 +122,11 @@ const suspendUser = asyncHandler(async (req, res) => {
   user.suspendReason = reason;
   await user.save();
 
-  // Forcefully revoke all user sessions
-  await RefreshTokenModel.deleteMany({ user: userId });
+  // Freeze active accounts belonging to suspended user and revoke all sessions
+  await Promise.all([
+    accountModel.updateMany({ user: userId, status: "ACTIVE" }, { $set: { status: "FROZEN" } }),
+    RefreshTokenModel.deleteMany({ user: userId }),
+  ]);
 
   logAudit(req, "USER_SUSPENDED", { suspendedUserId: userId, reason });
 
@@ -125,7 +135,7 @@ const suspendUser = asyncHandler(async (req, res) => {
 
 /**
  * PATCH /api/v1/admin/users/:id/unsuspend
- * Restores a suspended user account. Min privilege: admin.
+ * Restores a suspended user account and unfreezes ledgers. Min privilege: admin.
  */
 const unsuspendUser = asyncHandler(async (req, res) => {
   const userId = req.params.id;
@@ -139,6 +149,8 @@ const unsuspendUser = asyncHandler(async (req, res) => {
   user.suspendedAt = null;
   user.suspendReason = "";
   await user.save();
+
+  await accountModel.updateMany({ user: userId, status: "FROZEN" }, { $set: { status: "ACTIVE" } });
 
   logAudit(req, "USER_UNSUSPENDED", { unsuspendedUserId: userId });
 
@@ -182,8 +194,8 @@ const changeUserRole = asyncHandler(async (req, res) => {
  */
 const listAllAccounts = asyncHandler(async (req, res) => {
   const { status, page = 1, limit = 20 } = req.query;
-  const pageNum = Math.max(1, parseInt(page));
-  const limitNum = Math.min(50, Math.max(1, parseInt(limit)));
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
 
   const query = {};
@@ -196,14 +208,9 @@ const listAllAccounts = asyncHandler(async (req, res) => {
     accountModel.countDocuments(query),
   ]);
 
-  const accountsWithBalances = await Promise.all(
-    accounts.map(async (acc) => {
-      const balancePaise = await accountModel.findById(acc._id).then((a) => a.getBalance());
-      return {
-        ...acc,
-        balance: paiseToRupees(balancePaise),
-      };
-    }),
+  const balanceMap = await accountModel.getBalancesMap(accounts.map((a) => a._id));
+  const accountsWithBalances = accounts.map((acc) =>
+    serializeAccount(acc, balanceMap.get(acc._id.toString()) || 0)
   );
 
   res.status(200).json({
@@ -227,11 +234,7 @@ const getAccountAdmin = asyncHandler(async (req, res) => {
   const balancePaise = await account.getBalance();
 
   res.status(200).json({
-    account: {
-      ...account.toObject(),
-      balance: paiseToRupees(balancePaise),
-      balancePaise,
-    },
+    account: serializeAccount(account, balancePaise),
   });
 });
 
@@ -326,7 +329,7 @@ const setAccountLimit = asyncHandler(async (req, res) => {
   const accountId = req.params.id;
   const { dailyLimit } = req.body; // in rupees from user input
 
-  if (dailyLimit === undefined || dailyLimit < 0) {
+  if (dailyLimit === undefined || (dailyLimit !== null && dailyLimit < 0)) {
     return res.status(400).json({ message: "Invalid dailyLimit amount" });
   }
 
@@ -344,7 +347,7 @@ const setAccountLimit = asyncHandler(async (req, res) => {
 
   logAudit(req, "ACCOUNT_LIMIT_CHANGED", { accountId, dailyLimitPaise: limitPaise });
 
-  res.status(200).json({ message: "Daily limit updated successfully", account });
+  res.status(200).json({ message: "Daily limit updated successfully", account: serializeAccount(account) });
 });
 
 /**
@@ -382,7 +385,7 @@ const fundAccount = asyncHandler(async (req, res) => {
   try {
     session.startTransaction();
 
-    const idempotencyKey = `fund-${accountId}-${Date.now()}`;
+    const idempotencyKey = `fund-${accountId}-${crypto.randomUUID()}`;
     transaction = await transactionModel.create(
       [
         {
@@ -425,7 +428,10 @@ const fundAccount = asyncHandler(async (req, res) => {
   // Notify recipient
   await notificationService.notifyTransferReceived(targetAccount.user, amountPaise, reserveAccount._id, transaction._id);
 
-  res.status(200).json({ message: `Successfully funded account with ₹${amount.toFixed(2)}`, transaction });
+  res.status(200).json({
+    message: `Successfully funded account with ₹${amount.toFixed(2)}`,
+    transaction: serializeTransaction(transaction),
+  });
 });
 
 /* ─── 3. TRANSACTION CONTROL ────────────────────────────────────────── */
@@ -511,27 +517,37 @@ const flagTransaction = asyncHandler(async (req, res) => {
   logAudit(req, "TRANSACTION_FLAGGED", { transactionId: txId, reason });
 
   // Send warning alert to both parties
-  const fromAcc = await accountModel.findById(transaction.fromAccount);
-  const toAcc = await accountModel.findById(transaction.toAccount);
-
-  await Promise.all([
-    notificationService.createNotification(
-      fromAcc.user,
-      "TRANSACTION_FLAGGED",
-      "Transaction Under Review",
-      `Your transaction of ₹${(transaction.amount / 100).toFixed(2)} is under review. Reason: ${reason}`,
-      { txId },
-    ),
-    notificationService.createNotification(
-      toAcc.user,
-      "TRANSACTION_FLAGGED",
-      "Transaction Under Review",
-      `Incoming transfer of ₹${(transaction.amount / 100).toFixed(2)} is under review. Reason: ${reason}`,
-      { txId },
-    ),
+  const [fromAcc, toAcc] = await Promise.all([
+    accountModel.findById(transaction.fromAccount),
+    accountModel.findById(transaction.toAccount),
   ]);
 
-  res.status(200).json({ message: "Transaction flagged successfully", transaction });
+  const notifications = [];
+  if (fromAcc?.user) {
+    notifications.push(
+      notificationService.createNotification(
+        fromAcc.user,
+        "TRANSACTION_FLAGGED",
+        "Transaction Under Review",
+        `Your transaction of ₹${(transaction.amount / 100).toFixed(2)} is under review. Reason: ${reason}`,
+        { txId },
+      )
+    );
+  }
+  if (toAcc?.user) {
+    notifications.push(
+      notificationService.createNotification(
+        toAcc.user,
+        "TRANSACTION_FLAGGED",
+        "Transaction Under Review",
+        `Incoming transfer of ₹${(transaction.amount / 100).toFixed(2)} is under review. Reason: ${reason}`,
+        { txId },
+      )
+    );
+  }
+  await Promise.all(notifications);
+
+  res.status(200).json({ message: "Transaction flagged successfully", transaction: serializeTransaction(transaction) });
 });
 
 /**
@@ -550,21 +566,34 @@ const reverseTransaction = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Only COMPLETED transactions can be reversed" });
   }
 
-  const recipientAcc = await accountModel.findById(transaction.toAccount);
-  const senderAcc = await accountModel.findById(transaction.fromAccount);
+  const [recipientAcc, senderAcc] = await Promise.all([
+    accountModel.findById(transaction.toAccount),
+    accountModel.findById(transaction.fromAccount),
+  ]);
 
-  // Check if recipient account has sufficient balance to debit back
-  const recipientBalance = await recipientAcc.getBalance();
-  if (recipientBalance < transaction.amount) {
-    return res.status(400).json({
-      message: `Cannot reverse. Recipient has insufficient balance (Current: ₹${(recipientBalance / 100).toFixed(2)}, Reversal: ₹${(transaction.amount / 100).toFixed(2)})`,
-    });
+  if (!recipientAcc || !senderAcc) {
+    return res.status(404).json({ message: "Associated account record missing" });
   }
 
   const session = await mongoose.startSession();
 
   try {
     session.startTransaction();
+
+    // Acquire write lock on recipient account & verify balance inside session
+    const lockedRecipient = await accountModel.findOneAndUpdate(
+      { _id: recipientAcc._id },
+      { $inc: { txSeq: 1 } },
+      { session, new: true }
+    );
+    const recipientBalance = await lockedRecipient.getBalance(session);
+    if (recipientBalance < transaction.amount) {
+      const err = new Error(
+        `Cannot reverse. Recipient has insufficient balance (Current: ₹${(recipientBalance / 100).toFixed(2)}, Reversal: ₹${(transaction.amount / 100).toFixed(2)})`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
 
     // Reverse double entry: DEBIT recipient (toAccount), CREDIT sender (fromAccount)
     await ledgerModel.create(
@@ -599,6 +628,9 @@ const reverseTransaction = asyncHandler(async (req, res) => {
     await session.commitTransaction();
   } catch (err) {
     await session.abortTransaction();
+    if (err.statusCode && err.statusCode < 500) {
+      return res.status(err.statusCode).json({ message: err.message });
+    }
     throw err;
   } finally {
     session.endSession();
@@ -624,7 +656,7 @@ const reverseTransaction = asyncHandler(async (req, res) => {
     ),
   ]);
 
-  res.status(200).json({ message: "Transaction reversed successfully", transaction });
+  res.status(200).json({ message: "Transaction reversed successfully", transaction: serializeTransaction(transaction) });
 });
 
 /* ─── 4. SYSTEM CONFIGURATIONS ──────────────────────────────────────── */
@@ -635,8 +667,8 @@ const reverseTransaction = asyncHandler(async (req, res) => {
  */
 const getAuditLogs = asyncHandler(async (req, res) => {
   const { action, page = 1, limit = 50 } = req.query;
-  const pageNum = Math.max(1, parseInt(page));
-  const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
   const skip = (pageNum - 1) * limitNum;
 
   const query = {};

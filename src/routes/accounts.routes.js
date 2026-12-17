@@ -42,6 +42,15 @@ router.get("/:accountId/statement", validateAccountId, accountController.getAcco
 router.get("/:accountId/statement/csv", validateAccountId, accountController.downloadStatementCsvController);
 
 /* POST /api/v1/accounts/:accountId/close - Close account */
-router.post("/:accountId/close", validateAccountId, validateOtp, accountController.closeAccountController);
+router.post(
+  "/:accountId/close",
+  validateAccountId,
+  (req, res, next) => {
+    req.body.purpose = "CLOSE_ACCOUNT";
+    next();
+  },
+  validateOtp,
+  accountController.closeAccountController
+);
 
 module.exports = router;

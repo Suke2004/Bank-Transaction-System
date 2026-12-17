@@ -4,7 +4,15 @@ const otpService = require("../services/otp.service");
 const csvExportService = require("../services/csvExport.service");
 const asyncHandler = require("../utils/asyncHandler");
 const logAudit = require("../utils/audit");
-const { paiseToRupees, rupeesToPaise } = require("../utils/currency");
+const { paiseToRupees } = require("../utils/currency");
+const { getConfigValue } = require("../utils/config");
+const { serializeAccount } = require("../utils/serializers");
+
+function parseOptionalDate(val) {
+  if (!val) return null;
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? "INVALID" : d;
+}
 
 /**
  * Helper to get initial balance before a specific date
@@ -74,10 +82,10 @@ const getStatementEntries = async (accountId, fromDate, toDate) => {
 const createAccountController = asyncHandler(async (req, res) => {
   const user = req.user;
 
-  // Enforce maximum accounts limit (e.g. 5)
+  const maxAccounts = Number(await getConfigValue("MAX_ACCOUNTS_PER_USER", 5)) || 5;
   const count = await accountModel.countDocuments({ user: user._id, status: { $ne: "CLOSED" } });
-  if (count >= 5) {
-    return res.status(400).json({ message: "Maximum limit of 5 active accounts reached." });
+  if (count >= maxAccounts) {
+    return res.status(400).json({ message: `Maximum limit of ${maxAccounts} active accounts reached.` });
   }
 
   const account = await accountModel.create({
@@ -87,7 +95,7 @@ const createAccountController = asyncHandler(async (req, res) => {
 
   logAudit(req, "ACCOUNT_CREATED", { accountId: account._id });
 
-  res.status(201).json({ account });
+  res.status(201).json({ account: serializeAccount(account, 0) });
 });
 
 /**
@@ -95,18 +103,12 @@ const createAccountController = asyncHandler(async (req, res) => {
  */
 const getUserAccountsController = asyncHandler(async (req, res) => {
   const accounts = await accountModel.find({ user: req.user._id, status: { $ne: "CLOSED" } }).lean();
+  const balanceMap = await accountModel.getBalancesMap(accounts.map((a) => a._id));
 
-  // Attach real-time balances to each account
-  const accountsWithBalances = await Promise.all(
-    accounts.map(async (acc) => {
-      const balancePaise = await accountModel.findById(acc._id).then((a) => a.getBalance());
-      return {
-        ...acc,
-        balance: paiseToRupees(balancePaise),
-        balancePaise,
-      };
-    }),
-  );
+  const accountsWithBalances = accounts.map((acc) => {
+    const balancePaise = balanceMap.get(acc._id.toString()) || 0;
+    return serializeAccount(acc, balancePaise);
+  });
 
   res.status(200).json({ accounts: accountsWithBalances });
 });
@@ -116,20 +118,19 @@ const getUserAccountsController = asyncHandler(async (req, res) => {
  */
 const getAccountSummaryController = asyncHandler(async (req, res) => {
   const accounts = await accountModel.find({ user: req.user._id, status: { $ne: "CLOSED" } }).lean();
+  const balanceMap = await accountModel.getBalancesMap(accounts.map((a) => a._id));
 
   let totalBalancePaise = 0;
-  const summaryList = await Promise.all(
-    accounts.map(async (acc) => {
-      const balancePaise = await accountModel.findById(acc._id).then((a) => a.getBalance());
-      totalBalancePaise += balancePaise;
-      return {
-        accountId: acc._id,
-        nickname: acc.nickname || `Account ending in ...${acc._id.toString().slice(-4)}`,
-        balance: paiseToRupees(balancePaise),
-        status: acc.status,
-      };
-    }),
-  );
+  const summaryList = accounts.map((acc) => {
+    const balancePaise = balanceMap.get(acc._id.toString()) || 0;
+    totalBalancePaise += balancePaise;
+    return {
+      accountId: acc._id,
+      nickname: acc.nickname || `Account ending in ...${acc._id.toString().slice(-4)}`,
+      balance: paiseToRupees(balancePaise),
+      status: acc.status,
+    };
+  });
 
   res.status(200).json({
     totalBalance: paiseToRupees(totalBalancePaise),
@@ -179,11 +180,7 @@ const getAccountDetailController = asyncHandler(async (req, res) => {
   const balancePaise = await account.getBalance();
 
   res.status(200).json({
-    account: {
-      ...account.toObject(),
-      balance: paiseToRupees(balancePaise),
-      balancePaise,
-    },
+    account: serializeAccount(account, balancePaise),
   });
 });
 
@@ -221,22 +218,42 @@ const getAccountStatementController = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "Account not found" });
   }
 
-  const fromDate = from ? new Date(from) : null;
-  const toDate = to ? new Date(to) : null;
+  const fromDate = parseOptionalDate(from);
+  const toDate = parseOptionalDate(to);
+  if (fromDate === "INVALID" || toDate === "INVALID") {
+    return res.status(400).json({ message: "Invalid date filter" });
+  }
+  if (toDate) {
+    toDate.setHours(23, 59, 59, 999);
+  }
 
-  const allStatementEntries = await getStatementEntries(accountId, fromDate, toDate);
+  const allStatementEntries = await getStatementEntries(account._id, fromDate, toDate);
 
-  // Paginate the array (reverse chronological order for display is standard, but running balance was computed chronological)
-  // Let's reverse it so recent entries show first
-  const reversedEntries = [...allStatementEntries].reverse();
+  let totalCreditPaise = 0;
+  let totalDebitPaise = 0;
+  const serializedAll = allStatementEntries.map((entry) => {
+    if (entry.type === "CREDIT") totalCreditPaise += entry.amount;
+    else totalDebitPaise += entry.amount;
+    return {
+      ...entry,
+      amount: paiseToRupees(entry.amount),
+      balanceAfter: entry.balanceAfter !== undefined ? paiseToRupees(entry.balanceAfter) : undefined,
+    };
+  });
 
-  const pageNum = Math.max(1, parseInt(page));
-  const limitNum = Math.max(1, parseInt(limit));
+  const reversedEntries = [...serializedAll].reverse();
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const total = reversedEntries.length;
   const paginatedEntries = reversedEntries.slice((pageNum - 1) * limitNum, pageNum * limitNum);
 
   res.status(200).json({
     entries: paginatedEntries,
+    summary: {
+      totalCredit: paiseToRupees(totalCreditPaise),
+      totalDebit: paiseToRupees(totalDebitPaise),
+    },
     pagination: {
       page: pageNum,
       limit: limitNum,
@@ -258,10 +275,16 @@ const downloadStatementCsvController = asyncHandler(async (req, res) => {
     return res.status(404).json({ message: "Account not found" });
   }
 
-  const fromDate = from ? new Date(from) : null;
-  const toDate = to ? new Date(to) : null;
+  const fromDate = parseOptionalDate(from);
+  const toDate = parseOptionalDate(to);
+  if (fromDate === "INVALID" || toDate === "INVALID") {
+    return res.status(400).json({ message: "Invalid date filter" });
+  }
+  if (toDate) {
+    toDate.setHours(23, 59, 59, 999);
+  }
 
-  const entries = await getStatementEntries(accountId, fromDate, toDate);
+  const entries = await getStatementEntries(account._id, fromDate, toDate);
   const csvData = await csvExportService.exportStatementCsv(entries);
 
   res.setHeader("Content-Type", "text/csv");
@@ -286,18 +309,18 @@ const closeAccountController = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "Account is already closed" });
   }
 
-  // 1. Verify OTP
-  const isValidOtp = await otpService.verifyOtp(userId, "CLOSE_ACCOUNT", otp);
-  if (!isValidOtp) {
-    return res.status(401).json({ message: "Invalid or expired OTP for account closure" });
-  }
-
-  // 2. Check balance (must be zero)
+  // 1. Check balance BEFORE consuming OTP so non-zero check doesn't waste an OTP
   const balancePaise = await account.getBalance();
   if (balancePaise !== 0) {
     return res.status(400).json({
       message: `Cannot close account. Account has a non-zero balance of ₹${paiseToRupees(balancePaise)}. Please transfer all funds out first.`,
     });
+  }
+
+  // 2. Verify OTP
+  const isValidOtp = await otpService.verifyOtp(userId, "CLOSE_ACCOUNT", otp);
+  if (!isValidOtp) {
+    return res.status(401).json({ message: "Invalid or expired OTP for account closure" });
   }
 
   // 3. Mark CLOSED
@@ -306,7 +329,7 @@ const closeAccountController = asyncHandler(async (req, res) => {
 
   logAudit(req, "ACCOUNT_CLOSED", { accountId });
 
-  res.status(200).json({ message: "Account closed successfully", account });
+  res.status(200).json({ message: "Account closed successfully", account: serializeAccount(account, 0) });
 });
 
 module.exports = {
