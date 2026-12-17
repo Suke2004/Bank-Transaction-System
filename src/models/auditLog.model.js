@@ -17,14 +17,46 @@ const mongoose = require("mongoose");
 
 const AUDIT_ACTIONS = [
   "USER_REGISTER",
+  "USER_REGISTER_INITIATED",
+  "USER_EMAIL_VERIFIED",
   "USER_LOGIN",
+  "USER_LOGIN_OTP_SENT",
+  "USER_LOGIN_SUCCESS",
   "USER_LOGOUT",
   "TOKEN_REFRESH",
+  "ACCOUNT_LOCKED_OUT",
+  "USER_PASSWORD_CHANGED",
+  "USER_NAME_CHANGED",
+  "FORGOT_PASSWORD_REQUESTED",
+  "USER_PASSWORD_RESET_SUCCESS",
+  "OTP_SENT",
+  "OTP_RESENT",
+  "PIN_SETUP_SUCCESS",
+  "PIN_CHANGED_SUCCESS",
+  "PIN_CHANGE_OTP_SENT",
+  "SESSION_REVOKED",
+  "ALL_OTHER_SESSIONS_REVOKED",
+  "NOTIFICATION_PREFERENCES_UPDATED",
   "ACCOUNT_CREATED",
+  "ACCOUNT_NICKNAME_UPDATED",
+  "ACCOUNT_CLOSED",
   "TRANSACTION_INITIATED",
   "TRANSACTION_COMPLETED",
   "TRANSACTION_FAILED",
   "INITIAL_FUNDS_ADDED",
+  "BENEFICIARY_ADDED",
+  "BENEFICIARY_DELETED",
+  "USER_SUSPENDED",
+  "USER_UNSUSPENDED",
+  "USER_ROLE_CHANGED",
+  "ACCOUNT_FROZEN",
+  "ACCOUNT_UNFROZEN",
+  "ACCOUNT_CLOSED_BY_ADMIN",
+  "ACCOUNT_LIMIT_CHANGED",
+  "ACCOUNT_FUNDED",
+  "TRANSACTION_FLAGGED",
+  "TRANSACTION_REVERSED",
+  "CONFIG_UPDATED",
 ];
 
 const auditLogSchema = new mongoose.Schema(
@@ -37,11 +69,8 @@ const auditLogSchema = new mongoose.Schema(
     },
     action: {
       type: String,
-      enum: {
-        values: AUDIT_ACTIONS,
-        message: "Unknown audit action",
-      },
       required: [true, "Audit action is required"],
+      enum: AUDIT_ACTIONS,
       index: true,
     },
     metadata: {
@@ -68,21 +97,24 @@ const auditLogSchema = new mongoose.Schema(
 // Compound index for efficient queries: "all transactions for user X"
 auditLogSchema.index({ userId: 1, action: 1, createdAt: -1 });
 
-// Auto-delete after retention period (default 90 days)
-const RETENTION_SECONDS =
-  parseInt(process.env.AUDIT_LOG_RETENTION_DAYS || "90") * 24 * 60 * 60;
-auditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: RETENTION_SECONDS });
+// Optional TTL retention only when explicitly configured (> 0 days);
+// financial audit logs should be retained permanently unless retention is opted in.
+const retentionDays = parseInt(process.env.AUDIT_LOG_RETENTION_DAYS || "0", 10);
+if (Number.isFinite(retentionDays) && retentionDays > 0) {
+  auditLogSchema.index(
+    { createdAt: 1 },
+    { expireAfterSeconds: retentionDays * 24 * 60 * 60 }
+  );
+}
 
-// Immutability — same pattern as ledger.model.js
-auditLogSchema.pre("save", function (next) {
+auditLogSchema.pre("save", function () {
   if (!this.isNew) {
-    return next(new Error("Audit log entries are immutable and cannot be modified"));
+    throw new Error("Audit log entries are immutable and cannot be modified");
   }
-  next();
 });
 
-function preventMutation(next) {
-  next(new Error("Audit log entries are immutable and cannot be updated or deleted"));
+function preventMutation() {
+  throw new Error("Audit log entries are immutable and cannot be updated or deleted");
 }
 
 auditLogSchema.pre("updateOne", preventMutation);

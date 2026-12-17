@@ -1,0 +1,254 @@
+.authContainer {
+  display: flex;
+  min-height: 100vh;
+  background-color: var(--bg-deep);
+  animation: fadeIn 0.4s ease;
+}
+
+/* Brand Section (Left Side) */
+.brandSection {
+  flex: 1.15;
+  background: linear-gradient(160deg, #0f2942 0%, #091a2c 100%);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 56px;
+  position: relative;
+  overflow: hidden;
+  color: #ffffff;
+}
+
+@media (max-width: 900px) {
+  .brandSection {
+    display: none; /* Hide on mobile/tablets */
+  }
+}
+
+.brandAccent {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
+
+.brandLogo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.01em;
+  position: relative;
+  z-index: 1;
+}
+
+.brandLogoIcon {
+  color: #6ee7b7;
+}
+
+.brandContent {
+  max-width: 480px;
+  margin-top: 64px;
+  position: relative;
+  z-index: 1;
+}
+
+.tagline {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.18;
+  color: #ffffff;
+  margin-bottom: 20px;
+  letter-spacing: -0.03em;
+}
+
+.taglineHighlight {
+  font-family: var(--font-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 46px;
+  color: #6ee7b7;
+}
+
+.description {
+  font-size: 15px;
+  color: #cbd5e1;
+  line-height: 1.65;
+}
+
+.metrics {
+  display: flex;
+  gap: 28px;
+  margin: 24px 0;
+  padding: 16px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.metrics span {
+  font-family: var(--font-mono), monospace;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.metrics small {
+  font-size: 11px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.brandFooter {
+  font-size: 12px;
+  color: #94a3b8;
+  position: relative;
+  z-index: 1;
+}
+
+/* Form Section (Right Side) */
+.formSection {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 24px;
+}
+
+.formBox {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.formHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formTitle {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.5px;
+}
+
+.formSubtitle {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.linkText {
+  color: var(--accent-blue);
+  font-weight: 600;
+}
+
+.linkText:hover {
+  color: var(--accent-blue-hover);
+  text-decoration: underline;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.formGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.formLabel {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+}
+
+.formInput {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  border: 1px solid #cbd5e1;
+  font-size: 14px;
+  color: var(--text-primary);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.formInput::placeholder {
+  color: #94a3b8;
+}
+
+.formInput:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(11, 79, 58, 0.12);
+}
+
+.checkboxLabel {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.checkboxInput {
+  accent-color: var(--accent-blue);
+  width: 16px;
+  height: 16px;
+}
+
+.footerActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+}
+
+.submitBtn {
+  width: 100%;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.strengthMeter {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+  height: 4px;
+  width: 100%;
+}
+
+.strengthBar {
+  flex: 1;
+  background-color: var(--border);
+  border-radius: 2px;
+  transition: background-color 0.2s ease;
+}
+
+.strengthText {
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 4px;
+  align-self: flex-end;
+}

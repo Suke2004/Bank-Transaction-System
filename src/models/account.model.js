@@ -18,14 +18,31 @@ const accountSchema = new mongoose.Schema({
         required: [true, "Currency is required for creating an account"],
         default: "INR",
     },
+    nickname: {
+        type: String,
+        maxLength: [50, "Nickname cannot exceed 50 characters"],
+        default: "",
+    },
+    dailyLimit: {
+        type: Number,
+        default: null, // null means use system config default
+    },
+    isFlaggedFraud: {
+        type: Boolean,
+        default: false,
+    },
+    txSeq: {
+        type: Number,
+        default: 0,
+    },
 }, {
     timestamps: true,
 });
 
 accountSchema.index({ user: 1, status: 1 });
 
-accountSchema.methods.getBalance = async function () {
-    const balanceData = await ledgerModel.aggregate([
+accountSchema.methods.getBalance = async function (session = null) {
+    const pipeline = [
         { $match: { account: this._id } },
         {
             $group: {
@@ -48,10 +65,50 @@ accountSchema.methods.getBalance = async function () {
                 balance: { $subtract: ["$totalCredit", "$totalDebit"] }
             }
         }
-    ]);
+    ];
+
+    const agg = ledgerModel.aggregate(pipeline);
+    if (session) agg.session(session);
+    const balanceData = await agg;
 
     return balanceData[0]?.balance || 0;
-}
+};
+
+/**
+ * Computes balances for multiple accounts in a single aggregation query.
+ * Returns a Map<string, number> mapping accountId.toString() -> balancePaise.
+ */
+accountSchema.statics.getBalancesMap = async function (accountIds, session = null) {
+    if (!accountIds || accountIds.length === 0) return new Map();
+
+    const agg = ledgerModel.aggregate([
+        { $match: { account: { $in: accountIds } } },
+        {
+            $group: {
+                _id: "$account",
+                totalDebit: {
+                    $sum: { $cond: [{ $eq: ["$type", "DEBIT"] }, "$amount", 0] }
+                },
+                totalCredit: {
+                    $sum: { $cond: [{ $eq: ["$type", "CREDIT"] }, "$amount", 0] }
+                }
+            }
+        },
+        {
+            $project: {
+                balance: { $subtract: ["$totalCredit", "$totalDebit"] }
+            }
+        }
+    ]);
+    if (session) agg.session(session);
+    const rows = await agg;
+
+    const map = new Map();
+    for (const row of rows) {
+        map.set(row._id.toString(), row.balance || 0);
+    }
+    return map;
+};
 
 const accountModel = mongoose.model("account", accountSchema);
 
