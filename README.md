@@ -59,8 +59,8 @@ We maintain comprehensive documentation for all system domains. Refer to the `de
 ### Environment Configuration
 1. Clone the repository
 2. Rename `.env.example` to `.env` in the root folder.
-3. Configure `MONGO_URI`, `JWT_SECRET`, and `SMTP_*` variables.
-4. Rename `frontend/.env.example` to `frontend/.env.local` to configure `API_BASE_URL`.
+3. Configure `MONGO_URI`, `JWT_SECRET`, `REFRESH_TOKEN_SECRET`, and `SMTP_*` variables. (`AUDIT_LOG_RETENTION_DAYS` is optional; audit logs are retained permanently unless set to a positive number of days.)
+4. Ensure `frontend/.env.local` is configured (the Next.js app runs on port `3001` under `/v2` and proxies `/v2/api/*` to `http://localhost:3000/api/*`).
 
 ### Installation & Launch
 
@@ -70,7 +70,7 @@ npm install
 npm run dev
 ```
 
-**2. Start the Frontend Application (Port 3001)**
+**2. Start the Frontend Application (Port 3001, served at `http://localhost:3001/v2`)**
 ```bash
 cd frontend
 npm install
